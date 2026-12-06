@@ -13,6 +13,7 @@ config_version=5
 config/name="Antar Kilat"
 config/description="Game antar makanan 3D low-poly untuk mobile."
 config/version="0.1.0"
+run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
 [display]
@@ -21,7 +22,6 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=0
 
 [input_devices]
 

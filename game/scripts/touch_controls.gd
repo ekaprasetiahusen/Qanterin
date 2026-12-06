@@ -1,0 +1,150 @@
+extends Control
+class_name TouchControls
+## Kontrol sentuh multi-touch: joystick virtual (kiri), tombol GAS dan REM (kanan),
+## serta tombol aksi kontekstual (AMBIL / ANTAR). Semua digambar sendiri supaya
+## beberapa jari bisa dipakai bersamaan. Di PC, klik mouse dianggap sentuhan.
+
+signal action_pressed
+
+const JOY_RADIUS := 110.0
+const KNOB_RADIUS := 45.0
+
+var motor: Motor
+var action_enabled := false
+var action_text := "AMBIL"
+
+var _joy_touch := -1
+var _joy_vec := Vector2.ZERO
+var _gas_touch := -1
+var _brake_touch := -1
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+## Margin aman (kiri, atas, kanan, bawah) dalam koordinat viewport,
+## memperhitungkan poni/notch di HP.
+func margins() -> Vector4:
+	var pad := 24.0
+	if not OS.has_feature("mobile"):
+		return Vector4(pad, pad, pad, pad)
+	var win := DisplayServer.window_get_size()
+	if win.x <= 0:
+		return Vector4(pad, pad, pad, pad)
+	var sa := DisplayServer.get_display_safe_area()
+	var k := get_viewport().get_visible_rect().size.x / float(win.x)
+	return Vector4(
+		maxf(sa.position.x * k, 0.0) + pad,
+		maxf(sa.position.y * k, 0.0) + pad,
+		maxf((win.x - sa.end.x) * k, 0.0) + pad,
+		maxf((win.y - sa.end.y) * k, 0.0) + pad)
+
+
+func joy_base() -> Vector2:
+	var s := get_viewport().get_visible_rect().size
+	var m := margins()
+	return Vector2(m.x + JOY_RADIUS + 30.0, s.y - m.w - JOY_RADIUS - 30.0)
+
+
+func gas_rect() -> Rect2:
+	var s := get_viewport().get_visible_rect().size
+	var m := margins()
+	return Rect2(s.x - m.z - 170.0, s.y - m.w - 230.0, 170.0, 230.0)
+
+
+func brake_rect() -> Rect2:
+	var s := get_viewport().get_visible_rect().size
+	var m := margins()
+	return Rect2(gas_rect().position.x - 190.0, s.y - m.w - 150.0, 170.0, 150.0)
+
+
+func action_rect() -> Rect2:
+	var g := gas_rect()
+	return Rect2(g.end.x - 360.0, g.position.y - 140.0, 360.0, 110.0)
+
+
+func _input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	if event is InputEventScreenTouch:
+		var p: Vector2 = event.position
+		var idx: int = event.index
+		if event.pressed:
+			if action_enabled and action_rect().has_point(p):
+				action_pressed.emit()
+			elif gas_rect().has_point(p):
+				_gas_touch = idx
+			elif brake_rect().has_point(p):
+				_brake_touch = idx
+			elif _joy_touch == -1 and p.x < get_viewport().get_visible_rect().size.x * 0.45:
+				_joy_touch = idx
+				_update_joy(p)
+		else:
+			if idx == _joy_touch:
+				_joy_touch = -1
+				_joy_vec = Vector2.ZERO
+			if idx == _gas_touch:
+				_gas_touch = -1
+			if idx == _brake_touch:
+				_brake_touch = -1
+		_apply()
+	elif event is InputEventScreenDrag:
+		var p: Vector2 = event.position
+		var idx: int = event.index
+		if idx == _joy_touch:
+			_update_joy(p)
+		# Jari boleh digeser antara GAS dan REM.
+		if idx == _gas_touch and brake_rect().has_point(p):
+			_gas_touch = -1
+			_brake_touch = idx
+		elif idx == _brake_touch and gas_rect().has_point(p):
+			_brake_touch = -1
+			_gas_touch = idx
+		_apply()
+
+
+func _update_joy(p: Vector2) -> void:
+	_joy_vec = ((p - joy_base()) / JOY_RADIUS).limit_length(1.0)
+
+
+func _apply() -> void:
+	if motor:
+		motor.steer_input = _joy_vec.x
+		motor.gas_pressed = _gas_touch != -1
+		motor.brake_pressed = _brake_touch != -1
+	queue_redraw()
+
+
+func release_all() -> void:
+	_joy_touch = -1
+	_gas_touch = -1
+	_brake_touch = -1
+	_joy_vec = Vector2.ZERO
+	_apply()
+
+
+func _draw() -> void:
+	var base := joy_base()
+	draw_circle(base, JOY_RADIUS, Color(1, 1, 1, 0.12))
+	draw_arc(base, JOY_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.5), 3.0)
+	var knob_alpha := 0.6 if _joy_touch != -1 else 0.35
+	draw_circle(base + _joy_vec * JOY_RADIUS, KNOB_RADIUS, Color(1, 1, 1, knob_alpha))
+
+	_draw_button(gas_rect(), "GAS", _gas_touch != -1, Color(0.2, 0.75, 0.3))
+	_draw_button(brake_rect(), "REM", _brake_touch != -1, Color(0.9, 0.3, 0.25))
+	if action_enabled:
+		_draw_button(action_rect(), action_text, false, Color(1.0, 0.55, 0.1))
+
+
+func _draw_button(rect: Rect2, text: String, pressed: bool, color: Color) -> void:
+	var c := color
+	c.a = 0.8 if pressed else 0.45
+	draw_rect(rect, c)
+	draw_rect(rect, Color(1, 1, 1, 0.8), false, 3.0)
+	var font := ThemeDB.fallback_font
+	var fs := 34
+	var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	draw_string(font, rect.get_center() + Vector2(-ts.x / 2.0, ts.y / 4.0), text,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
