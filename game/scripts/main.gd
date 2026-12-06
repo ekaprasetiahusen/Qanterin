@@ -32,8 +32,10 @@ func _ready() -> void:
 	_rng.seed = 2026
 	_build_environment()
 	_build_city()
-	warung_zone = _build_place(WARUNG_BLOCK, Color(1.0, 0.55, 0.15), "WARUNG BU SARI", Vector3(0, 0, 9))
-	rumah_zone = _build_place(RUMAH_BLOCK, Color(0.35, 0.6, 1.0), "RUMAH PAK BUDI", Vector3(0, 0, -9))
+	warung_zone = _build_place(WARUNG_BLOCK, "res://assets/models/warung.glb", PI, Vector3(10, 4, 9.4),
+		Color(1.0, 0.55, 0.15), "WARUNG BU SARI", Vector3(0, 0, 9))
+	rumah_zone = _build_place(RUMAH_BLOCK, "res://assets/models/rumah.glb", 0.0, Vector3(9.4, 5, 8.4),
+		Color(0.35, 0.6, 1.0), "RUMAH PAK BUDI", Vector3(0, 0, -9))
 
 	motor = Motor.new()
 	motor.position = Vector3(0, 0.2, 12)
@@ -181,11 +183,8 @@ func _build_environment() -> void:
 func _build_city() -> void:
 	var half := BLOCK * 2.0 + ROAD_WIDTH / 2.0  # 64
 	_box(Vector3(0, -0.5, 0), Vector3(140, 1, 140), Color(0.45, 0.7, 0.35))
-	# Jalan grid
-	for i in range(-2, 3):
-		var c := i * BLOCK
-		_box(Vector3(c, 0.01, 0), Vector3(ROAD_WIDTH, 0.02, half * 2.0), Color(0.25, 0.25, 0.28), false)
-		_box(Vector3(0, 0.012, c), Vector3(half * 2.0, 0.02, ROAD_WIDTH), Color(0.25, 0.25, 0.28), false)
+	_build_roads(half)
+	_build_trees()
 	# Tembok batas kota
 	var edge := 68.0
 	_box(Vector3(0, 1.5, -edge), Vector3(140, 3, 2), Color(0.6, 0.6, 0.6))
@@ -204,10 +203,81 @@ func _build_city() -> void:
 
 
 ## Bangunan tujuan + zona ambil/antar di pinggir jalan (offset dari pusat blok).
-func _build_place(block: Vector2, color: Color, title: String, zone_offset: Vector3) -> Area3D:
+## Jalan dari ubin jalan.glb (8x8 m). Pakai MultiMesh: ratusan ubin, sedikit draw call.
+func _build_roads(half: float) -> void:
+	var tile := _mesh_from("res://assets/models/jalan.glb")
+	var per_line := int(half * 2.0 / ROAD_WIDTH)  # 16 ubin per jalan
+	var transforms: Array[Transform3D] = []
+	for i in range(-2, 3):
+		var c := i * BLOCK
+		for k in per_line:
+			var t := -half + ROAD_WIDTH / 2.0 + k * ROAD_WIDTH
+			# Jalan arah Z (ubin asli memanjang di Z).
+			transforms.append(Transform3D(Basis(), Vector3(c, 0.0, t)))
+			# Jalan arah X: diputar 90 derajat, sedikit lebih tinggi agar tidak berkedip.
+			transforms.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(t, 0.004, c)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = tile
+	mm.instance_count = transforms.size()
+	for idx in transforms.size():
+		mm.set_instance_transform(idx, transforms[idx])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
+
+
+## Pohon di sudut-sudut blok, dengan tabrakan batang.
+func _build_trees() -> void:
+	var tree := _mesh_from("res://assets/models/pohon.glb")
+	var transforms: Array[Transform3D] = []
+	for bx in [-45, -15, 15, 45]:
+		for bz in [-45, -15, 15, 45]:
+			for corner in [Vector2(-11, -11), Vector2(11, -11), Vector2(-11, 11), Vector2(11, 11)]:
+				var pos := Vector3(bx + corner.x, 0, bz + corner.y)
+				var s := _rng.randf_range(0.8, 1.25)
+				var rot := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
+				transforms.append(Transform3D(rot, pos))
+				_collider(pos + Vector3(0, 1.5, 0), Vector3(0.7, 3, 0.7))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = tree
+	mm.instance_count = transforms.size()
+	for idx in transforms.size():
+		mm.set_instance_transform(idx, transforms[idx])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+
+
+func _mesh_from(path: String) -> Mesh:
+	var scene: Node = load(path).instantiate()
+	var found := scene.find_children("*", "MeshInstance3D", true, false)
+	var mesh: Mesh = (found[0] as MeshInstance3D).mesh
+	scene.free()
+	return mesh
+
+
+func _collider(pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	add_child(body)
+
+
+## Model menghadap -Z (depan), rot_y memutarnya supaya depan menghadap zona.
+func _build_place(block: Vector2, model: String, rot_y: float, collider: Vector3, color: Color, title: String, zone_offset: Vector3) -> Area3D:
 	var center := Vector3(block.x, 0, block.y)
-	_box(center + Vector3(0, 2.5, 0), Vector3(12, 5, 10), color)
-	_box(center + Vector3(0, 5.3, 0), Vector3(13, 0.6, 11), color.darkened(0.3))
+	var inst: Node3D = load(model).instantiate()
+	inst.position = center
+	inst.rotation.y = rot_y
+	add_child(inst)
+	_collider(center + Vector3(0, collider.y / 2.0, 0), collider)
 
 	var sign_label := Label3D.new()
 	sign_label.text = title

@@ -90,35 +90,8 @@ func food_condition() -> float:
 
 
 func _build_visual() -> void:
+	# Model dari Blender (blender/buat_aset.py). Kurir dipasang di atas motor.
 	_body_visual = Node3D.new()
 	add_child(_body_visual)
-	_part(BoxMesh.new(), Vector3(0.45, 0.45, 1.5), Vector3(0, 0.65, 0), Vector3.ZERO, Color(0.95, 0.45, 0.1))
-	_part(BoxMesh.new(), Vector3(0.7, 0.08, 0.1), Vector3(0, 1.15, -0.65), Vector3.ZERO, Color(0.2, 0.2, 0.2)) # setang
-	for z in [-0.72, 0.72]:
-		var wheel := CylinderMesh.new()
-		wheel.top_radius = 0.35
-		wheel.bottom_radius = 0.35
-		wheel.height = 0.22
-		_part(wheel, Vector3.ONE, Vector3(0, 0.35, z), Vector3(0, 0, 90), Color(0.1, 0.1, 0.1))
-	var rider := CapsuleMesh.new()
-	rider.radius = 0.25
-	rider.height = 1.0
-	_part(rider, Vector3.ONE, Vector3(0, 1.35, 0.1), Vector3(-15, 0, 0), Color(0.15, 0.45, 0.85))
-	var helmet := SphereMesh.new()
-	helmet.radius = 0.22
-	helmet.height = 0.44
-	_part(helmet, Vector3.ONE, Vector3(0, 2.0, 0.0), Vector3.ZERO, Color(1.0, 0.8, 0.1))
-	_part(BoxMesh.new(), Vector3(0.6, 0.55, 0.55), Vector3(0, 1.25, 0.65), Vector3.ZERO, Color(1.0, 0.6, 0.15)) # tas makanan
-
-
-func _part(mesh: PrimitiveMesh, size: Vector3, pos: Vector3, rot_deg: Vector3, color: Color) -> void:
-	if mesh is BoxMesh:
-		(mesh as BoxMesh).size = size
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation_degrees = rot_deg
-	_body_visual.add_child(mi)
+	_body_visual.add_child(load("res://assets/models/motor.glb").instantiate())
+	_body_visual.add_child(load("res://assets/models/kurir.glb").instantiate())
