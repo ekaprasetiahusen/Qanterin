@@ -1,4 +1,6 @@
-# Antar Kilat: Dokumen Desain (1 halaman)
+# Qanterin: Dokumen Desain (1 halaman)
+
+> **Pesanan panas, antar secepat kilat!**
 
 ## Ringkasan
 Game arcade 3D low-poly untuk Android (landscape). Pemain adalah kurir motor di kota kecil yang mengantar makanan dari warung ke rumah pelanggan sebelum waktu habis.
@@ -27,7 +29,7 @@ Game arcade 3D low-poly untuk Android (landscape). Pemain adalah kurir motor di 
 - UI mengikuti safe area (poni/notch).
 
 ## Gaya visual & audio
-- Low-poly, warna cerah, palet sendiri (oranye kilat + biru langit + krem). Logo dan nama orisinal.
+- Low-poly, warna cerah, palet sendiri (oranye-jingga + kuning kilat + krem). Logo: huruf Q berbentuk piring/roda dengan uap hangat dan ekor petir.
 - Musik santai bebas royalti, efek suara motor, klakson, ding saat sukses.
 
 ## Teknis

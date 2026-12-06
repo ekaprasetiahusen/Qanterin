@@ -1,5 +1,5 @@
 extends Node3D
-## Prototipe greybox Antar Kilat.
+## Prototipe greybox Qanterin.
 ## Membangun kota kotak-kotak, satu warung, satu rumah, motor, kamera, panah arah,
 ## HUD, dan alur satu pesanan: ambil -> antar -> layar hasil.
 
@@ -51,7 +51,9 @@ func _ready() -> void:
 	hud.setup(motor)
 	hud.action_pressed.connect(_on_action)
 	hud.restart_pressed.connect(func() -> void: get_tree().reload_current_scene())
+	motor.crashed.connect(_on_crashed)
 	_refresh_action()
+	hud.show_toast("Ding! Pesanan baru masuk.\nJemput di Warung Bu Sari!")
 
 
 func _process(delta: float) -> void:
@@ -71,7 +73,7 @@ func _process(delta: float) -> void:
 	if arrow.global_position.distance_to(flat_target) > 0.5:
 		arrow.look_at(flat_target)
 
-	var objective := "Ambil pesanan di Warung Bu Sari" if state == State.PICKUP else "Antar ke Rumah Pak Budi"
+	var objective := "Jemput pesanan di Warung Bu Sari" if state == State.PICKUP else "Antar ke Rumah Pak Budi, selagi hangat!"
 	hud.update_status(objective, time_left, motor.global_position.distance_to(target), motor.food_condition())
 
 
@@ -91,10 +93,16 @@ func _on_action() -> void:
 	if state == State.PICKUP and current_zone == warung_zone:
 		state = State.DELIVER
 		motor.impact_damage = 0.0 # makanan baru masuk tas
+		hud.show_toast("Pesanan aman di tas!\nGas ke Rumah Pak Budi!")
 	elif state == State.DELIVER and current_zone == rumah_zone:
 		_finish(true)
 		return
 	_refresh_action()
+
+
+func _on_crashed(strength: float) -> void:
+	if state == State.DELIVER:
+		hud.show_toast("Aduh! Makanannya terguncang!" if strength > 0.5 else "Hati-hati, Kurir!")
 
 
 func _refresh_action() -> void:

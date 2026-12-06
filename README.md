@@ -1,6 +1,8 @@
-# Antar Kilat
+# Qanterin
 
-Game mobile 3D low-poly untuk Android. Pemain adalah kurir motor yang mengambil pesanan makanan di warung dan mengantarnya ke rumah pelanggan sebelum waktu habis.
+**Pesanan panas, antar secepat kilat!**
+
+Qanterin adalah game mobile 3D low-poly untuk Android. Kamu jadi kurir motor andalan kota kecil: jemput makanan hangat di warung, salip waktu, jangan sampai pesanan terguncang, lalu antar ke pintu pelanggan. Makin cepat dan makin utuh makanannya, makin banyak bintang dan tip yang kamu kumpulkan.
 
 ## Versi tools
 
@@ -9,6 +11,8 @@ Game mobile 3D low-poly untuk Android. Pemain adalah kurir motor yang mengambil 
 | Godot | 4.7.2 stable (standar, GDScript) |
 | Blender | 5.3 |
 | Git LFS | 3.6+ |
+| JDK | 17 (Temurin) |
+| Android SDK | platform 36, build-tools 36.1.0 |
 
 ## Struktur repo
 
@@ -22,7 +26,7 @@ docs/      Dokumen desain dan aset toko Play Store
 
 1. Clone repo ini, lalu jalankan `git lfs install` sekali di PC.
 2. Buka Godot 4.7.2, klik **Import**, pilih `game/project.godot`.
-3. Tekan **F5** untuk menjalankan game.
+3. Tekan **F5** untuk menjalankan game. Kontrol PC: tombol panah + Spasi.
 
 ## Aturan repo
 

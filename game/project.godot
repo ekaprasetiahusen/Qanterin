@@ -10,8 +10,8 @@ config_version=5
 
 [application]
 
-config/name="Antar Kilat"
-config/description="Game antar makanan 3D low-poly untuk mobile."
+config/name="Qanterin"
+config/description="Pesanan panas, antar secepat kilat!"
 config/version="0.1.0"
 run/main_scene="res://scenes/main.tscn"
 config/icon="res://icon.svg"
