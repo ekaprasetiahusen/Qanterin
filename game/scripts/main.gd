@@ -1,45 +1,56 @@
 extends Node3D
-## Prototipe greybox Qanterin.
-## Membangun kota kotak-kotak, satu warung, satu rumah, motor, kamera, panah arah,
-## HUD, dan alur satu pesanan: ambil -> antar -> layar hasil.
+## Qanterin - permainan utama.
+## Kota 4x4 blok berisi 4 warung, 8 rumah, dan gedung pengisi.
+## Pesanan muncul acak; pemain jemput di warung lalu antar ke rumah sebelum waktu habis.
+## Uang, level, rating, dan upgrade disimpan lewat autoload GameData.
 
-const ORDER_TIME := 90.0       # detik
-const BASE_PAY := 15000        # rupiah
 const BLOCK := 30.0            # jarak antar jalan
 const ROAD_WIDTH := 8.0
+const ZONE_OFFSET := 9.0       # jarak zona jemput/antar dari pusat blok
 
-enum State { PICKUP, DELIVER, FINISHED }
+const WARUNG_NAMES := ["Warung Bu Sari", "Bakso Mang Ujang", "Sate Pak Kumis", "Kopi Senja"]
+const RUMAH_NAMES := ["Rumah Pak Budi", "Rumah Bu Ani", "Kos Melati", "Rumah Om Joni",
+	"Rumah Kak Rina", "Rumah Mbah Darmi", "Rumah Dek Tono", "Apartemen Cempaka"]
 
-const WARUNG_BLOCK := Vector2(-15, -15)
-const RUMAH_BLOCK := Vector2(45, 45)
+## Peta blok: W = warung, R = rumah, F = gedung pengisi. Baris = z, kolom = x.
+const CITY_LAYOUT := [
+	"RRFR",   # z = -45
+	"FWRW",   # z = -15
+	"RRWF",   # z =  15
+	"WFRR",   # z =  45
+]
+const BLOCK_COORDS := [-45, -15, 15, 45]
 
-var state := State.PICKUP
-var time_left := ORDER_TIME
+const COLOR_PICKUP := Color(1.0, 0.55, 0.15)
+const COLOR_DROPOFF := Color(0.35, 0.65, 1.0)
 
 var motor: Motor
 var camera: Camera3D
 var arrow: Node3D
 var hud: Hud
-var warung_zone: Area3D
-var rumah_zone: Area3D
-var current_zone: Area3D
 
+var warungs: Array[Place] = []
+var rumahs: Array[Place] = []
+var orders: Array[Order] = []
+var current_place: Place
+
+var _next_order_id := 1
+var _spawn_timer := 0.8
 var _materials := {}
 var _rng := RandomNumberGenerator.new()
+var _zone_to_place := {}
 
 
 func _ready() -> void:
 	_rng.seed = 2026
 	_build_environment()
 	_build_city()
-	warung_zone = _build_place(WARUNG_BLOCK, "res://assets/models/warung.glb", PI, Vector3(10, 4, 9.4),
-		Color(1.0, 0.55, 0.15), "WARUNG BU SARI", Vector3(0, 0, 9))
-	rumah_zone = _build_place(RUMAH_BLOCK, "res://assets/models/rumah.glb", 0.0, Vector3(9.4, 5, 8.4),
-		Color(0.35, 0.6, 1.0), "RUMAH PAK BUDI", Vector3(0, 0, -9))
+	_rng.randomize() # kota selalu sama, pesanan selalu acak
 
 	motor = Motor.new()
-	motor.position = Vector3(0, 0.2, 12)
+	motor.position = Vector3(0, 0.2, 0)
 	add_child(motor)
+	motor.crashed.connect(_on_crashed)
 
 	camera = Camera3D.new()
 	camera.fov = 70.0
@@ -50,101 +61,199 @@ func _ready() -> void:
 
 	hud = Hud.new()
 	add_child(hud)
-	hud.setup(motor)
+	hud.setup(motor, self)
 	hud.action_pressed.connect(_on_action)
-	hud.restart_pressed.connect(func() -> void: get_tree().reload_current_scene())
-	motor.crashed.connect(_on_crashed)
-	_refresh_action()
-	hud.show_toast("Ding! Pesanan baru masuk.\nJemput di Warung Bu Sari!")
+	hud.show_toast("Selamat datang di Qanterin!\nPesanan pertama segera masuk...")
 
 
 func _process(delta: float) -> void:
 	_update_camera(delta)
-	if state == State.FINISHED:
-		return
-
-	time_left -= delta
-	if time_left <= 0.0:
-		time_left = 0.0
-		_finish(false)
-		return
-
-	var target := _target_zone().global_position
-	arrow.global_position = motor.global_position + Vector3.UP * 3.0
-	var flat_target := Vector3(target.x, arrow.global_position.y, target.z)
-	if arrow.global_position.distance_to(flat_target) > 0.5:
-		arrow.look_at(flat_target)
-
-	var objective := "Jemput pesanan di Warung Bu Sari" if state == State.PICKUP else "Antar ke Rumah Pak Budi, selagi hangat!"
-	hud.update_status(objective, time_left, motor.global_position.distance_to(target), motor.food_condition())
+	_tick_orders(delta)
+	_update_targets()
+	_refresh_action()
+	hud.update_orders(orders)
+	hud.set_bag(_carried_count(), GameData.bag_capacity())
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_accept"):
-		if state == State.FINISHED:
-			get_tree().reload_current_scene()
-		elif hud.controls.action_enabled:
-			_on_action()
+	if event.is_action_pressed("ui_accept") and hud.controls.action_enabled:
+		_on_action()
 
 
-func _target_zone() -> Area3D:
-	return warung_zone if state == State.PICKUP else rumah_zone
+# ---------------------------------------------------------------- pesanan
+
+## Jumlah pesanan aktif maksimal naik setiap 3 level (1 -> 2 -> 3).
+func max_active_orders() -> int:
+	return clampi(1 + (GameData.level - 1) / 3, 1, 3)
+
+
+func _tick_orders(delta: float) -> void:
+	if orders.size() < max_active_orders():
+		_spawn_timer -= delta
+		if _spawn_timer <= 0.0:
+			spawn_order()
+			_spawn_timer = _rng.randf_range(3.0, 7.0)
+
+	for o in orders.duplicate():
+		o.time_left -= delta
+		if o.time_left <= 0.0:
+			orders.erase(o)
+			GameData.record_failure()
+			hud.show_toast("Waduh! Pesanan ke %s batal.\nWaktunya habis." % o.dropoff.title)
+
+
+func spawn_order(pickup: Place = null, dropoff: Place = null) -> Order:
+	var o := Order.new()
+	o.id = _next_order_id
+	_next_order_id += 1
+	o.pickup = pickup if pickup else warungs[_rng.randi() % warungs.size()]
+	o.dropoff = dropoff if dropoff else rumahs[_rng.randi() % rumahs.size()]
+	# Jarak jalan kira-kira 1,3x jarak lurus (kota kotak-kotak).
+	var dist := (motor.global_position.distance_to(o.pickup.pos()) + o.pickup.pos().distance_to(o.dropoff.pos())) * 1.3
+	var tight := maxf(0.55, 1.0 - 0.05 * (GameData.level - 1))
+	o.time_limit = 20.0 + dist / 9.0 * tight
+	o.time_left = o.time_limit
+	o.pay = roundi((7000.0 + dist * 70.0) / 500.0) * 500
+	orders.append(o)
+	hud.show_toast("Ding! Pesanan baru dari %s." % o.pickup.title)
+	return o
+
+
+func _carried_count() -> int:
+	var n := 0
+	for o in orders:
+		if o.picked:
+			n += 1
+	return n
+
+
+func _pickable_at(place: Place) -> Array[Order]:
+	var result: Array[Order] = []
+	var space := GameData.bag_capacity() - _carried_count()
+	for o in orders:
+		if result.size() >= space:
+			break
+		if not o.picked and o.pickup == place:
+			result.append(o)
+	return result
+
+
+func _deliverable_at(place: Place) -> Array[Order]:
+	var result: Array[Order] = []
+	for o in orders:
+		if o.picked and o.dropoff == place:
+			result.append(o)
+	return result
 
 
 func _on_action() -> void:
-	if state == State.PICKUP and current_zone == warung_zone:
-		state = State.DELIVER
-		motor.impact_damage = 0.0 # makanan baru masuk tas
-		hud.show_toast("Pesanan aman di tas!\nGas ke Rumah Pak Budi!")
-	elif state == State.DELIVER and current_zone == rumah_zone:
-		_finish(true)
+	if current_place == null:
 		return
-	_refresh_action()
+	var delivered := _deliverable_at(current_place)
+	if not delivered.is_empty():
+		_deliver(delivered)
+		return
+	var picked := _pickable_at(current_place)
+	if not picked.is_empty():
+		for o in picked:
+			o.picked = true
+			o.condition = 1.0
+		var first := picked[0]
+		hud.show_toast("Pesanan aman di tas!\nGas ke %s!" % first.dropoff.title)
+
+
+func _deliver(list: Array[Order]) -> void:
+	var total := 0
+	var best_stars := 0
+	var leveled := false
+	for o in list:
+		var stars := o.stars()
+		var earned := o.pay + o.tip()
+		total += earned
+		best_stars = maxi(best_stars, stars)
+		orders.erase(o)
+		leveled = GameData.add_delivery(stars, earned) or leveled
+	var cheer: String = ["Sampai juga...", "Sampai juga...", "Lumayan, Kurir!", "Mantap!", "SEMPURNA!"][best_stars - 1]
+	var msg := "%s  %d/5 bintang\n+Rp %s" % [cheer, best_stars, Hud.rupiah(total)]
+	if leveled:
+		msg += "\nNAIK LEVEL %d! Pesanan makin seru!" % GameData.level
+	hud.show_toast(msg, 3.0)
 
 
 func _on_crashed(strength: float) -> void:
-	if state == State.DELIVER:
-		hud.show_toast("Aduh! Makanannya terguncang!" if strength > 0.5 else "Hati-hati, Kurir!")
+	var any := false
+	for o in orders:
+		if o.picked:
+			o.condition = clampf(o.condition - strength * 0.25, 0.0, 1.0)
+			any = true
+	if any:
+		hud.show_toast("Aduh! Makanannya terguncang!" if strength > 0.5 else "Hati-hati, Kurir!", 1.5)
 
 
 func _refresh_action() -> void:
-	if state == State.PICKUP and current_zone == warung_zone:
-		hud.set_action(true, "AMBIL")
-	elif state == State.DELIVER and current_zone == rumah_zone:
+	if current_place == null:
+		hud.set_action(false, "")
+	elif not _deliverable_at(current_place).is_empty():
 		hud.set_action(true, "ANTAR")
+	elif not _pickable_at(current_place).is_empty():
+		hud.set_action(true, "AMBIL")
 	else:
 		hud.set_action(false, "")
 
 
-func _finish(success: bool) -> void:
-	state = State.FINISHED
-	arrow.visible = false
-	motor.set_physics_process(false)
-	hud.set_action(false, "")
-	var condition := motor.food_condition()
-	if not success:
-		hud.show_result(false, 0, 0, 0, condition)
-		return
-	# Bintang: 60% kecepatan (sisa waktu), 40% kondisi makanan.
-	var time_score := clampf(time_left / (ORDER_TIME * 0.5), 0.0, 1.0)
-	var score := 0.6 * time_score + 0.4 * condition
-	var stars := clampi(ceili(score * 5.0), 1, 5)
-	var tip := 0
-	if stars >= 4:
-		tip = 2000 * (stars - 3)
-	hud.show_result(true, stars, BASE_PAY, tip, condition)
+## Tempat yang sedang dituju: warung yang punya pesanan (kalau tas masih muat)
+## dan rumah tujuan pesanan yang sedang dibawa.
+func active_targets() -> Array[Place]:
+	var result: Array[Place] = []
+	var has_space := _carried_count() < GameData.bag_capacity()
+	for o in orders:
+		var p: Place = null
+		if o.picked:
+			p = o.dropoff
+		elif has_space:
+			p = o.pickup
+		if p and not result.has(p):
+			result.append(p)
+	return result
+
+
+func minimap_targets() -> Array:
+	var list := []
+	for p in active_targets():
+		list.append({"pos": p.pos(), "color": COLOR_PICKUP if p.is_warung else COLOR_DROPOFF})
+	return list
+
+
+func _update_targets() -> void:
+	var targets := active_targets()
+	for p in warungs + rumahs:
+		p.set_active(targets.has(p))
+	# Panah menunjuk tujuan terdekat.
+	var nearest: Place = null
+	var best := INF
+	for p in targets:
+		var d := motor.global_position.distance_to(p.pos())
+		if d < best:
+			best = d
+			nearest = p
+	arrow.visible = nearest != null
+	if nearest:
+		arrow.global_position = motor.global_position + Vector3.UP * 3.0
+		var flat := Vector3(nearest.pos().x, arrow.global_position.y, nearest.pos().z)
+		if arrow.global_position.distance_to(flat) > 0.5:
+			arrow.look_at(flat)
+		var mat: StandardMaterial3D = (arrow.get_child(0) as MeshInstance3D).material_override
+		mat.albedo_color = COLOR_PICKUP if nearest.is_warung else COLOR_DROPOFF
 
 
 func _on_zone_entered(body: Node3D, zone: Area3D) -> void:
 	if body == motor:
-		current_zone = zone
-		_refresh_action()
+		current_place = _zone_to_place[zone]
 
 
 func _on_zone_exited(body: Node3D, zone: Area3D) -> void:
-	if body == motor and current_zone == zone:
-		current_zone = null
-		_refresh_action()
+	if body == motor and current_place == _zone_to_place[zone]:
+		current_place = null
 
 
 func _update_camera(delta: float) -> void:
@@ -185,24 +294,31 @@ func _build_city() -> void:
 	_box(Vector3(0, -0.5, 0), Vector3(140, 1, 140), Color(0.45, 0.7, 0.35))
 	_build_roads(half)
 	_build_trees()
-	# Tembok batas kota
 	var edge := 68.0
 	_box(Vector3(0, 1.5, -edge), Vector3(140, 3, 2), Color(0.6, 0.6, 0.6))
 	_box(Vector3(0, 1.5, edge), Vector3(140, 3, 2), Color(0.6, 0.6, 0.6))
 	_box(Vector3(-edge, 1.5, 0), Vector3(2, 3, 140), Color(0.6, 0.6, 0.6))
 	_box(Vector3(edge, 1.5, 0), Vector3(2, 3, 140), Color(0.6, 0.6, 0.6))
-	# Gedung pengisi di tiap blok
-	for bx in [-45, -15, 15, 45]:
-		for bz in [-45, -15, 15, 45]:
-			var block := Vector2(bx, bz)
-			if block == WARUNG_BLOCK or block == RUMAH_BLOCK:
-				continue
-			var size := Vector3(_rng.randf_range(10, 18), _rng.randf_range(4, 14), _rng.randf_range(10, 18))
-			var col := Color.from_hsv(_rng.randf(), 0.25, 0.9)
-			_box(Vector3(bx, size.y / 2.0, bz), size, col)
+
+	var wi := 0
+	var ri := 0
+	for row in CITY_LAYOUT.size():
+		for col in BLOCK_COORDS.size():
+			var block := Vector2(BLOCK_COORDS[col], BLOCK_COORDS[row])
+			# Blok di utara menghadap selatan (+Z), blok di selatan menghadap utara (-Z).
+			var faces_south: bool = block.y < 0
+			match CITY_LAYOUT[row][col]:
+				"W":
+					warungs.append(_build_place(block, true, WARUNG_NAMES[wi], faces_south))
+					wi += 1
+				"R":
+					rumahs.append(_build_place(block, false, RUMAH_NAMES[ri], faces_south))
+					ri += 1
+				_:
+					var size := Vector3(_rng.randf_range(12, 18), _rng.randf_range(6, 16), _rng.randf_range(12, 18))
+					_box(Vector3(block.x, size.y / 2.0, block.y), size, Color.from_hsv(_rng.randf(), 0.25, 0.9))
 
 
-## Bangunan tujuan + zona ambil/antar di pinggir jalan (offset dari pusat blok).
 ## Jalan dari ubin jalan.glb (8x8 m). Pakai MultiMesh: ratusan ubin, sedikit draw call.
 func _build_roads(half: float) -> void:
 	var tile := _mesh_from("res://assets/models/jalan.glb")
@@ -212,42 +328,37 @@ func _build_roads(half: float) -> void:
 		var c := i * BLOCK
 		for k in per_line:
 			var t := -half + ROAD_WIDTH / 2.0 + k * ROAD_WIDTH
-			# Jalan arah Z (ubin asli memanjang di Z).
 			transforms.append(Transform3D(Basis(), Vector3(c, 0.0, t)))
-			# Jalan arah X: diputar 90 derajat, sedikit lebih tinggi agar tidak berkedip.
 			transforms.append(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(t, 0.004, c)))
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = tile
-	mm.instance_count = transforms.size()
-	for idx in transforms.size():
-		mm.set_instance_transform(idx, transforms[idx])
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mmi)
+	_multimesh(tile, transforms, false)
 
 
 ## Pohon di sudut-sudut blok, dengan tabrakan batang.
 func _build_trees() -> void:
 	var tree := _mesh_from("res://assets/models/pohon.glb")
 	var transforms: Array[Transform3D] = []
-	for bx in [-45, -15, 15, 45]:
-		for bz in [-45, -15, 15, 45]:
+	for bx in BLOCK_COORDS:
+		for bz in BLOCK_COORDS:
 			for corner in [Vector2(-11, -11), Vector2(11, -11), Vector2(-11, 11), Vector2(11, 11)]:
 				var pos := Vector3(bx + corner.x, 0, bz + corner.y)
 				var s := _rng.randf_range(0.8, 1.25)
 				var rot := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
 				transforms.append(Transform3D(rot, pos))
 				_collider(pos + Vector3(0, 1.5, 0), Vector3(0.7, 3, 0.7))
+	_multimesh(tree, transforms, true)
+
+
+func _multimesh(mesh: Mesh, transforms: Array[Transform3D], shadows: bool) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = tree
+	mm.mesh = mesh
 	mm.instance_count = transforms.size()
 	for idx in transforms.size():
 		mm.set_instance_transform(idx, transforms[idx])
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
+	if not shadows:
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
 
@@ -270,26 +381,32 @@ func _collider(pos: Vector3, size: Vector3) -> void:
 	add_child(body)
 
 
-## Model menghadap -Z (depan), rot_y memutarnya supaya depan menghadap zona.
-func _build_place(block: Vector2, model: String, rot_y: float, collider: Vector3, color: Color, title: String, zone_offset: Vector3) -> Area3D:
+## Warung atau rumah + zona jemput/antar di sisi jalan yang dihadapinya.
+func _build_place(block: Vector2, is_warung: bool, title: String, faces_south: bool) -> Place:
 	var center := Vector3(block.x, 0, block.y)
+	var model := "res://assets/models/warung.glb" if is_warung else "res://assets/models/rumah.glb"
 	var inst: Node3D = load(model).instantiate()
 	inst.position = center
-	inst.rotation.y = rot_y
+	inst.rotation.y = PI if faces_south else 0.0  # model asli menghadap -Z (utara)
 	add_child(inst)
+	var collider := Vector3(10, 4, 9.4) if is_warung else Vector3(9.4, 5, 8.4)
 	_collider(center + Vector3(0, collider.y / 2.0, 0), collider)
 
-	var sign_label := Label3D.new()
-	sign_label.text = title
-	sign_label.font_size = 96
-	sign_label.outline_size = 24
-	sign_label.pixel_size = 0.012
-	sign_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign_label.position = center + Vector3(0, 7.5, 0)
-	add_child(sign_label)
+	var place := Place.new()
+	place.title = title
+	place.is_warung = is_warung
+
+	place.label = Label3D.new()
+	place.label.text = title
+	place.label.font_size = 80
+	place.label.outline_size = 20
+	place.label.pixel_size = 0.012
+	place.label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	place.label.position = center + Vector3(0, 7.5, 0)
+	add_child(place.label)
 
 	var zone := Area3D.new()
-	zone.position = center + zone_offset
+	zone.position = center + Vector3(0, 0, ZONE_OFFSET if faces_south else -ZONE_OFFSET)
 	var shape := CylinderShape3D.new()
 	shape.radius = 3.5
 	shape.height = 3.0
@@ -300,7 +417,10 @@ func _build_place(block: Vector2, model: String, rot_y: float, collider: Vector3
 	add_child(zone)
 	zone.body_entered.connect(_on_zone_entered.bind(zone))
 	zone.body_exited.connect(_on_zone_exited.bind(zone))
+	place.zone = zone
+	_zone_to_place[zone] = place
 
+	var color := COLOR_PICKUP if is_warung else COLOR_DROPOFF
 	var disc := CylinderMesh.new()
 	disc.top_radius = 3.5
 	disc.bottom_radius = 3.5
@@ -314,7 +434,9 @@ func _build_place(block: Vector2, model: String, rot_y: float, collider: Vector3
 	mi.material_override = mat
 	mi.position = Vector3(0, 0.05, 0)
 	zone.add_child(mi)
-	return zone
+	place.disc = mi
+	place.set_active(false)
+	return place
 
 
 func _build_arrow() -> Node3D:
@@ -327,7 +449,7 @@ func _build_arrow() -> Node3D:
 	mi.mesh = cone
 	mi.rotation_degrees = Vector3(-90, 0, 0) # ujung kerucut menghadap -Z (arah look_at)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.85, 0.1)
+	mat.albedo_color = COLOR_PICKUP
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mi.material_override = mat
 	pivot.add_child(mi)

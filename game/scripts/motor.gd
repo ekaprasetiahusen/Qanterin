@@ -32,6 +32,7 @@ func _ready() -> void:
 	cs.position = Vector3(0, 0.65, 0)
 	add_child(cs)
 	_build_visual()
+	apply_upgrades()
 
 
 func _physics_process(delta: float) -> void:
@@ -85,8 +86,11 @@ func _check_crash(delta: float) -> void:
 		break
 
 
-func food_condition() -> float:
-	return 1.0 - impact_damage
+## Terapkan level upgrade dari Bengkel (GameData).
+func apply_upgrades() -> void:
+	max_speed = 18.0 + 2.5 * int(GameData.upgrades["speed"])
+	brake_decel = 28.0 + 6.0 * int(GameData.upgrades["brake"])
+	turn_speed = 2.4 + 0.12 * int(GameData.upgrades["brake"])
 
 
 func _build_visual() -> void:

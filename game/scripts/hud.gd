@@ -1,75 +1,96 @@
 extends CanvasLayer
 class_name Hud
-## HUD: tujuan pesanan, sisa waktu, jarak, kondisi makanan, kontrol sentuh,
-## dan layar hasil di akhir pesanan.
+## HUD: daftar pesanan aktif, minimap, uang/level/rating, kapasitas tas,
+## tombol & panel Bengkel (upgrade), notifikasi singkat, dan kontrol sentuh.
 
 signal action_pressed
-signal restart_pressed
+
+const MAP_SIZE := 180.0
 
 var controls: TouchControls
-var _lbl_objective: Label
-var _lbl_info: Label
-var _lbl_timer: Label
-var _result_root: CenterContainer
-var _lbl_result: Label
+var minimap: Minimap
+var motor: Motor
+
+var _orders_label: RichTextLabel
+var _stats_label: Label
 var _toast: Label
 var _toast_tween: Tween
+var _garage_btn: Button
+var _garage_root: CenterContainer
+var _garage_money: Label
+var _garage_rows := {}
+var _bag := Vector2i(0, 1)
 
 
-func setup(motor: Motor) -> void:
+func setup(p_motor: Motor, main: Node) -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	motor = p_motor
+
 	controls = TouchControls.new()
 	controls.motor = motor
 	add_child(controls)
 	controls.action_pressed.connect(func() -> void: action_pressed.emit())
 
-	_lbl_objective = _make_label(32)
-	_lbl_info = _make_label(24)
-	_lbl_timer = _make_label(48)
-	_lbl_timer.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_lbl_timer.size = Vector2(260, 60)
-	_toast = _make_label(40)
+	minimap = Minimap.new()
+	minimap.main = main
+	minimap.motor = motor
+	minimap.size = Vector2(MAP_SIZE, MAP_SIZE)
+	add_child(minimap)
+
+	_orders_label = RichTextLabel.new()
+	_orders_label.bbcode_enabled = true
+	_orders_label.fit_content = true
+	_orders_label.scroll_active = false
+	_orders_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_orders_label.size = Vector2(640, 40)
+	_orders_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_orders_label.add_theme_font_size_override("normal_font_size", 26)
+	_orders_label.add_theme_font_size_override("bold_font_size", 28)
+	_orders_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_orders_label.add_theme_constant_override("outline_size", 8)
+	add_child(_orders_label)
+
+	_stats_label = _make_label(22)
+	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_stats_label.size = Vector2(MAP_SIZE + 60.0, 0)
+
+	_toast = _make_label(38)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_theme_color_override("font_color", Color(1.0, 0.88, 0.25))
 	_toast.visible = false
-	_build_result()
+
+	_garage_btn = _make_button("BENGKEL", Vector2(170, 60), 26)
+	_garage_btn.pressed.connect(open_garage)
+	add_child(_garage_btn)
+
+	_build_garage()
+	GameData.changed.connect(_refresh_stats)
+	_refresh_stats()
 
 
 func set_action(enabled: bool, text: String) -> void:
-	controls.action_enabled = enabled
-	controls.action_text = text
-	controls.queue_redraw()
+	if controls.action_enabled != enabled or controls.action_text != text:
+		controls.action_enabled = enabled
+		controls.action_text = text
+		controls.queue_redraw()
 
 
-func update_status(objective: String, time_left: float, distance: float, condition: float) -> void:
-	_lbl_objective.text = objective
-	_lbl_info.text = "Tujuan %d m lagi   •   Makanan %d%% utuh" % [roundi(distance), roundi(condition * 100.0)]
-	_lbl_timer.text = "%d:%02d" % [int(time_left) / 60, int(time_left) % 60]
-	_lbl_timer.add_theme_color_override("font_color",
-		Color(1, 0.35, 0.3) if time_left < 15.0 else Color.WHITE)
+## Tulis daftar pesanan aktif. Merah kalau waktunya tinggal sedikit.
+func update_orders(orders: Array[Order]) -> void:
+	if orders.is_empty():
+		_orders_label.text = "[i]Menunggu pesanan masuk...[/i]"
+		return
+	var lines: PackedStringArray = []
+	for o in orders:
+		var t := int(ceilf(o.time_left))
+		var time_txt := "%d:%02d" % [t / 60, t % 60]
+		var color := "#ff5a4a" if o.time_left < 15.0 else "#ffffff"
+		var what := ("Antar ke [b]%s[/b]  (makanan %d%%)" % [o.dropoff.title, roundi(o.condition * 100.0)]) if o.picked \
+			else ("Jemput di [b]%s[/b]" % o.pickup.title)
+		lines.append("[color=%s]%s[/color]  %s  [color=#ffd21f]Rp %s[/color]" % [color, time_txt, what, rupiah(o.pay)])
+	_orders_label.text = "\n".join(lines)
 
 
-func show_result(success: bool, stars: int, pay: int, tip: int, condition: float) -> void:
-	controls.release_all()
-	controls.visible = false
-	_lbl_objective.visible = false
-	_lbl_info.visible = false
-	_toast.visible = false
-	if success:
-		var headline: String = [
-			"Sampai juga...\nTapi pelanggan agak kecewa.",
-			"Sampai juga...\nTapi pelanggan agak kecewa.",
-			"Lumayan, Kurir!\nLain kali lebih ngebut ya.",
-			"Mantap! Pesanan tiba dengan selamat.",
-			"SEMPURNA!\nPelanggan senyum lebar!"][clampi(stars, 1, 5) - 1]
-		var star_bar := "*".repeat(stars) + "-".repeat(5 - stars)
-		_lbl_result.text = "%s\n\nRating  [ %s ]  %d/5\nMakanan masih %d%% utuh\n\nOngkir: Rp %s   +   Tip: Rp %s\nTOTAL: Rp %s" % [
-			headline, star_bar, stars, roundi(condition * 100.0), _rupiah(pay), _rupiah(tip), _rupiah(pay + tip)]
-	else:
-		_lbl_result.text = "Waduh, waktu habis!\n\nPesanan keburu dingin.\nTarik napas, gas lagi yuk!"
-	_result_root.visible = true
-
-
-## Pesan singkat di tengah atas layar, hilang sendiri setelah beberapa detik.
 func show_toast(text: String, duration := 2.5) -> void:
 	_toast.text = text
 	_toast.visible = true
@@ -81,17 +102,134 @@ func show_toast(text: String, duration := 2.5) -> void:
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.5)
 
 
+func open_garage() -> void:
+	get_tree().paused = true
+	controls.release_all()
+	controls.visible = false
+	_toast.visible = false
+	_refresh_garage()
+	_garage_root.visible = true
+
+
+func close_garage() -> void:
+	_garage_root.visible = false
+	controls.visible = true
+	get_tree().paused = false
+
+
 func _process(_delta: float) -> void:
 	if controls == null:
 		return
 	var m := controls.margins()
 	var w := get_viewport().get_visible_rect().size.x
-	_lbl_objective.position = Vector2(m.x, m.y)
-	_lbl_info.position = Vector2(m.x, m.y + 46.0)
-	_lbl_timer.position = Vector2(w - m.z - _lbl_timer.size.x, m.y - 6.0)
+	_orders_label.position = Vector2(m.x, m.y)
+	minimap.position = Vector2(w - m.z - MAP_SIZE, m.y)
+	_stats_label.position = Vector2(w - m.z - _stats_label.size.x, m.y + MAP_SIZE + 4.0)
+	_garage_btn.position = Vector2(minimap.position.x - 16.0 - _garage_btn.size.x, m.y)
 	_toast.size = Vector2(w, 0)
-	_toast.position = Vector2(0, m.y + 110.0)
+	_toast.position = Vector2(0, m.y + 140.0)
 
+
+func _refresh_stats() -> void:
+	var rating_txt := "-" if GameData.total_deliveries == 0 else "%.1f" % GameData.rating()
+	_stats_label.text = "Rp %s\nLevel %d  (%d/%d)\nRating %s / 5\nTas %d/%d" % [
+		rupiah(GameData.money), GameData.level, GameData.level_progress,
+		GameData.DELIVERIES_PER_LEVEL, rating_txt, _bag.x, _bag.y]
+	if _garage_root and _garage_root.visible:
+		_refresh_garage()
+
+
+## Isi tas (pesanan dibawa / kapasitas), dipanggil main tiap frame.
+func set_bag(carried: int, capacity: int) -> void:
+	var bag := Vector2i(carried, capacity)
+	if bag != _bag:
+		_bag = bag
+		_refresh_stats()
+
+
+# ------------------------------------------------------------------ bengkel
+
+func _build_garage() -> void:
+	_garage_root = CenterContainer.new()
+	_garage_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_garage_root.visible = false
+	add_child(_garage_root)
+
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.12, 0.14, 0.2, 0.95)
+	style.set_corner_radius_all(24)
+	style.set_content_margin_all(28)
+	panel.add_theme_stylebox_override("panel", style)
+	_garage_root.add_child(panel)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+
+	var title := Label.new()
+	title.text = "BENGKEL QANTERIN"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_color_override("font_color", Color(1.0, 0.6, 0.15))
+	box.add_child(title)
+
+	_garage_money = Label.new()
+	_garage_money.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_garage_money.add_theme_font_size_override("font_size", 24)
+	box.add_child(_garage_money)
+
+	for key in GameData.UPGRADES.keys():
+		var info: Dictionary = GameData.UPGRADES[key]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 20)
+		var texts := VBoxContainer.new()
+		texts.custom_minimum_size = Vector2(380, 0)
+		var name_lbl := Label.new()
+		name_lbl.add_theme_font_size_override("font_size", 26)
+		var desc_lbl := Label.new()
+		desc_lbl.text = info["desc"]
+		desc_lbl.add_theme_font_size_override("font_size", 18)
+		desc_lbl.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
+		texts.add_child(name_lbl)
+		texts.add_child(desc_lbl)
+		var buy := _make_button("", Vector2(230, 66), 22)
+		buy.pressed.connect(_on_buy.bind(key))
+		row.add_child(texts)
+		row.add_child(buy)
+		box.add_child(row)
+		_garage_rows[key] = {"name": name_lbl, "button": buy}
+
+	var close := _make_button("Lanjut Antar!", Vector2(300, 70), 28)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close.pressed.connect(close_garage)
+	box.add_child(close)
+
+
+func _refresh_garage() -> void:
+	_garage_money.text = "Uang kamu: Rp %s" % rupiah(GameData.money)
+	for key in _garage_rows.keys():
+		var row: Dictionary = _garage_rows[key]
+		var info: Dictionary = GameData.UPGRADES[key]
+		(row["name"] as Label).text = "%s   Lv %d/%d" % [info["name"], GameData.upgrades[key], info["max"]]
+		var btn: Button = row["button"]
+		var cost := GameData.upgrade_cost(key)
+		if cost < 0:
+			btn.text = "MAKS"
+			btn.disabled = true
+		else:
+			btn.text = "Beli  Rp %s" % rupiah(cost)
+			btn.disabled = GameData.money < cost
+
+
+func _on_buy(key: String) -> void:
+	if GameData.buy_upgrade(key):
+		motor.apply_upgrades()
+		show_toast("%s naik ke Lv %d!" % [GameData.UPGRADES[key]["name"], GameData.upgrades[key]], 1.5)
+	_refresh_garage()
+
+
+# ------------------------------------------------------------------ bantuan
 
 func _make_label(font_size: int) -> Label:
 	var l := Label.new()
@@ -103,43 +241,19 @@ func _make_label(font_size: int) -> Label:
 	return l
 
 
-func _build_result() -> void:
-	_result_root = CenterContainer.new()
-	_result_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_result_root.visible = false
-	add_child(_result_root)
-
-	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.2, 0.92)
-	style.set_corner_radius_all(24)
-	style.set_content_margin_all(36)
-	panel.add_theme_stylebox_override("panel", style)
-	_result_root.add_child(panel)
-
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 24)
-	panel.add_child(box)
-
-	_lbl_result = Label.new()
-	_lbl_result.add_theme_font_size_override("font_size", 30)
-	_lbl_result.add_theme_constant_override("line_spacing", 4)
-	_lbl_result.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(_lbl_result)
-
-	var btn := Button.new()
-	btn.text = "Antar Lagi!"
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(320, 90)
-	btn.add_theme_font_size_override("font_size", 34)
-	btn.pressed.connect(func() -> void: restart_pressed.emit())
-	box.add_child(btn)
+func _make_button(text: String, min_size: Vector2, font_size: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = min_size
+	b.add_theme_font_size_override("font_size", font_size)
+	return b
 
 
-static func _rupiah(value: int) -> String:
-	var s := str(value)
+static func rupiah(value: int) -> String:
+	var s := str(absi(value))
 	var out := ""
 	while s.length() > 3:
 		out = "." + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
-	return s + out
+	return ("-" if value < 0 else "") + s + out
