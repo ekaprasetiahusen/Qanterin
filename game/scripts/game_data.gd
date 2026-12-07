@@ -21,6 +21,9 @@ var total_deliveries := 0        # termasuk yang gagal (untuk rating)
 var total_stars := 0
 var upgrades := {"speed": 0, "brake": 0, "bag": 0}
 
+## Pengaturan: volume musik & efek (0-1), sensitivitas setir (0,5-1,5), getar.
+var settings := {"music": 0.7, "sfx": 0.9, "steer": 1.0, "vibrate": true}
+
 
 func _ready() -> void:
 	load_game()
@@ -89,6 +92,7 @@ func save_game() -> void:
 		"total_deliveries": total_deliveries,
 		"total_stars": total_stars,
 		"upgrades": upgrades,
+		"settings": settings,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -111,9 +115,20 @@ func load_game() -> void:
 	var up: Dictionary = d.get("upgrades", {})
 	for key in upgrades.keys():
 		upgrades[key] = clampi(int(up.get(key, 0)), 0, int(UPGRADES[key]["max"]))
+	var st: Dictionary = d.get("settings", {})
+	settings["music"] = clampf(float(st.get("music", 0.7)), 0.0, 1.0)
+	settings["sfx"] = clampf(float(st.get("sfx", 0.9)), 0.0, 1.0)
+	settings["steer"] = clampf(float(st.get("steer", 1.0)), 0.5, 1.5)
+	settings["vibrate"] = bool(st.get("vibrate", true))
 	changed.emit()
 
 
+func set_setting(key: String, value: Variant) -> void:
+	settings[key] = value
+	save_game()
+
+
+## Reset progres (uang, level, upgrade). Pengaturan tetap.
 func reset_progress() -> void:
 	money = 0
 	level = 1

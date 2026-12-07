@@ -35,7 +35,7 @@ func _shot(name: String) -> void:
 
 func _process(_delta: float) -> void:
 	frame += 1
-	var motor: Motor = main.motor
+	var motor: Motor = main.motor if is_instance_valid(main) else null
 	match frame:
 		5:
 			_check(main.warungs.size() == 4 and main.rumahs.size() == 8, "kota punya 4 warung & 8 rumah")
@@ -83,6 +83,24 @@ func _process(_delta: float) -> void:
 			o.time_left = 0.01
 		125:
 			_check(game_data.total_deliveries == 2, "pesanan telat tercatat gagal")
+			main.hud.back_pressed()
+			_check(get_tree().paused, "tombol Back membuka pause")
+		130:
+			_shot("04_pause")
+			main.hud._show_settings()
+		135:
+			_shot("05_pengaturan")
+			for c in main.hud.get_children():
+				if c is SettingsPanel:
+					c.queue_free()
+			main.hud.close_pause()
+			_check(not get_tree().paused, "lanjut dari pause")
+		140:
+			remove_child(main)
+			main.free()
+			add_child(load("res://scenes/menu.tscn").instantiate())
+		160:
+			_shot("06_menu")
 			game_data.reset_progress()
 			print("AUTOTEST DONE, gagal: ", fails)
 			get_tree().quit(fails)

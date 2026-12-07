@@ -111,7 +111,7 @@ func _update_joy(p: Vector2) -> void:
 
 func _apply() -> void:
 	if motor:
-		motor.steer_input = _joy_vec.x
+		motor.steer_input = clampf(_joy_vec.x * float(GameData.settings["steer"]), -1.0, 1.0)
 		motor.gas_pressed = _gas_touch != -1
 		motor.brake_pressed = _brake_touch != -1
 	queue_redraw()

@@ -13,13 +13,16 @@ config_version=5
 config/name="Qanterin"
 config/description="Pesanan panas, antar secepat kilat!"
 config/version="0.1.0"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/menu.tscn"
+config/quit_on_go_back=false
 config/icon="res://icon.svg"
 config/features=PackedStringArray("4.7", "Mobile")
 
 [autoload]
 
 GameData="*res://scripts/game_data.gd"
+Sound="*res://scripts/sound.gd"
+UiTheme="*res://scripts/ui_theme.gd"
 
 [display]
 
@@ -27,6 +30,10 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[gui]
+
+theme/custom="res://assets/ui/tema_qanterin.tres"
 
 [input_devices]
 

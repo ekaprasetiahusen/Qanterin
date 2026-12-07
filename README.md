@@ -28,6 +28,13 @@ docs/      Dokumen desain dan aset toko Play Store
 2. Buka Godot 4.7.2, klik **Import**, pilih `game/project.godot`.
 3. Tekan **F5** untuk menjalankan game. Kontrol PC: tombol panah + Spasi.
 
+## Membuat ulang aset
+
+- Model 3D: `blender -b --factory-startup -P blender/buat_aset.py`
+- Suara & musik (disintesis sendiri, bebas royalti): `blender -b --factory-startup -P tools/buat_audio.py`
+- Tema UI (setelah mengubah `scripts/ui_theme.gd`): `godot --headless --path game res://tests/buat_tema.tscn`
+- Uji otomatis: `godot --path game res://tests/autotest.tscn` (mereset progres simpanan di PC)
+
 ## Aturan repo
 
 - File besar (.blend, .glb, tekstur, audio) disimpan dengan Git LFS.

@@ -4,6 +4,7 @@ class_name Hud
 ## tombol & panel Bengkel (upgrade), notifikasi singkat, dan kontrol sentuh.
 
 signal action_pressed
+signal menu_requested
 
 const MAP_SIZE := 180.0
 
@@ -16,6 +17,8 @@ var _stats_label: Label
 var _toast: Label
 var _toast_tween: Tween
 var _garage_btn: Button
+var _pause_btn: Button
+var _pause_root: Control
 var _garage_root: CenterContainer
 var _garage_money: Label
 var _garage_rows := {}
@@ -63,6 +66,10 @@ func setup(p_motor: Motor, main: Node) -> void:
 	_garage_btn.pressed.connect(open_garage)
 	add_child(_garage_btn)
 
+	_pause_btn = _make_button("II", Vector2(76, 60), 28)
+	_pause_btn.pressed.connect(open_pause)
+	add_child(_pause_btn)
+
 	_build_garage()
 	GameData.changed.connect(_refresh_stats)
 	_refresh_stats()
@@ -102,8 +109,83 @@ func show_toast(text: String, duration := 2.5) -> void:
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.5)
 
 
+func is_overlay_open() -> bool:
+	return get_tree().paused
+
+
+## Menu pause: Lanjut, Cara Main, Pengaturan, Menu Utama.
+func open_pause() -> void:
+	if get_tree().paused:
+		return
+	get_tree().paused = true
+	Sound.set_engine(false)
+	controls.release_all()
+	controls.visible = false
+	_toast.visible = false
+	var parts := UiKit.overlay(self)
+	_pause_root = parts[0]
+	var box: VBoxContainer = parts[1]
+	box.add_child(UiKit.title("ISTIRAHAT DULU, KURIR"))
+	var info := UiKit.body("Pesanan menunggu. Timer berhenti selama jeda.", 22)
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(info)
+	for entry in [["Lanjut Antar!", close_pause], ["Cara Main", _show_how_to_play],
+			["Pengaturan", _show_settings], ["Ke Menu Utama", func() -> void: menu_requested.emit()]]:
+		var b := UiKit.button(entry[0], Vector2(360, 70))
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.pressed.connect(entry[1])
+		box.add_child(b)
+
+
+func close_pause() -> void:
+	if _pause_root:
+		_pause_root.queue_free()
+		_pause_root = null
+	if _garage_root.visible:
+		return
+	controls.visible = true
+	get_tree().paused = false
+
+
+## Tombol Back Android / Esc: tutup panel yang terbuka, atau buka pause.
+func back_pressed() -> void:
+	if _garage_root.visible:
+		close_garage()
+	elif _pause_root:
+		if _pause_root.visible:  # abaikan saat sub-panel (Pengaturan/Cara Main) terbuka
+			close_pause()
+	else:
+		open_pause()
+
+
+func _show_settings() -> void:
+	_pause_root.visible = false
+	var panel := SettingsPanel.new()
+	panel.closed.connect(func() -> void:
+		if _pause_root:
+			_pause_root.visible = true)
+	add_child(panel)
+
+
+func _show_how_to_play() -> void:
+	_pause_root.visible = false
+	var parts := UiKit.overlay(self)
+	var root: Control = parts[0]
+	var box: VBoxContainer = parts[1]
+	box.add_child(UiKit.title("CARA MAIN"))
+	box.add_child(UiKit.body(UiKit.how_to_play_text()))
+	var ok := UiKit.button("Oke!", Vector2(240, 70))
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok.pressed.connect(func() -> void:
+		root.queue_free()
+		if _pause_root:
+			_pause_root.visible = true)
+	box.add_child(ok)
+
+
 func open_garage() -> void:
 	get_tree().paused = true
+	Sound.set_engine(false)
 	controls.release_all()
 	controls.visible = false
 	_toast.visible = false
@@ -126,6 +208,7 @@ func _process(_delta: float) -> void:
 	minimap.position = Vector2(w - m.z - MAP_SIZE, m.y)
 	_stats_label.position = Vector2(w - m.z - _stats_label.size.x, m.y + MAP_SIZE + 4.0)
 	_garage_btn.position = Vector2(minimap.position.x - 16.0 - _garage_btn.size.x, m.y)
+	_pause_btn.position = Vector2(_garage_btn.position.x - 12.0 - _pause_btn.size.x, m.y)
 	_toast.size = Vector2(w, 0)
 	_toast.position = Vector2(0, m.y + 140.0)
 
@@ -155,12 +238,8 @@ func _build_garage() -> void:
 	_garage_root.visible = false
 	add_child(_garage_root)
 
+	_garage_root.mouse_filter = Control.MOUSE_FILTER_STOP
 	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.14, 0.2, 0.95)
-	style.set_corner_radius_all(24)
-	style.set_content_margin_all(28)
-	panel.add_theme_stylebox_override("panel", style)
 	_garage_root.add_child(panel)
 
 	var box := VBoxContainer.new()
@@ -171,7 +250,7 @@ func _build_garage() -> void:
 	title.text = "BENGKEL QANTERIN"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", Color(1.0, 0.6, 0.15))
+	title.add_theme_color_override("font_color", UiTheme.YELLOW)
 	box.add_child(title)
 
 	_garage_money = Label.new()
@@ -242,12 +321,7 @@ func _make_label(font_size: int) -> Label:
 
 
 func _make_button(text: String, min_size: Vector2, font_size: int) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = min_size
-	b.add_theme_font_size_override("font_size", font_size)
-	return b
+	return UiKit.button(text, min_size, font_size)
 
 
 static func rupiah(value: int) -> String:

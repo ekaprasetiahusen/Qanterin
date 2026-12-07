@@ -63,6 +63,8 @@ func _ready() -> void:
 	add_child(hud)
 	hud.setup(motor, self)
 	hud.action_pressed.connect(_on_action)
+	hud.menu_requested.connect(_go_to_menu)
+	Sound.play_music()
 	hud.show_toast("Selamat datang di Qanterin!\nPesanan pertama segera masuk...")
 
 
@@ -73,11 +75,32 @@ func _process(delta: float) -> void:
 	_refresh_action()
 	hud.update_orders(orders)
 	hud.set_bag(_carried_count(), GameData.bag_capacity())
+	Sound.set_engine(not get_tree().paused, absf(motor.speed) / motor.max_speed)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_accept") and hud.controls.action_enabled:
 		_on_action()
+	elif event.is_action_pressed("ui_cancel"):
+		hud.back_pressed()
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			hud.back_pressed()
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			# HP dikunci / pindah aplikasi: jeda game dan simpan.
+			if hud and not get_tree().paused and OS.has_feature("mobile"):
+				hud.open_pause()
+			GameData.save_game()
+
+
+func _go_to_menu() -> void:
+	get_tree().paused = false
+	Sound.set_engine(false)
+	GameData.save_game()
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
 # ---------------------------------------------------------------- pesanan
@@ -99,6 +122,7 @@ func _tick_orders(delta: float) -> void:
 		if o.time_left <= 0.0:
 			orders.erase(o)
 			GameData.record_failure()
+			Sound.play("gagal")
 			hud.show_toast("Waduh! Pesanan ke %s batal.\nWaktunya habis." % o.dropoff.title)
 
 
@@ -115,6 +139,7 @@ func spawn_order(pickup: Place = null, dropoff: Place = null) -> Order:
 	o.time_left = o.time_limit
 	o.pay = roundi((7000.0 + dist * 70.0) / 500.0) * 500
 	orders.append(o)
+	Sound.play("ding")
 	hud.show_toast("Ding! Pesanan baru dari %s." % o.pickup.title)
 	return o
 
@@ -159,6 +184,7 @@ func _on_action() -> void:
 			o.picked = true
 			o.condition = 1.0
 		var first := picked[0]
+		Sound.play("ambil")
 		hud.show_toast("Pesanan aman di tas!\nGas ke %s!" % first.dropoff.title)
 
 
@@ -175,12 +201,16 @@ func _deliver(list: Array[Order]) -> void:
 		leveled = GameData.add_delivery(stars, earned) or leveled
 	var cheer: String = ["Sampai juga...", "Sampai juga...", "Lumayan, Kurir!", "Mantap!", "SEMPURNA!"][best_stars - 1]
 	var msg := "%s  %d/5 bintang\n+Rp %s" % [cheer, best_stars, Hud.rupiah(total)]
+	Sound.play("naik_level" if leveled else "sukses")
 	if leveled:
 		msg += "\nNAIK LEVEL %d! Pesanan makin seru!" % GameData.level
 	hud.show_toast(msg, 3.0)
 
 
 func _on_crashed(strength: float) -> void:
+	Sound.play("tabrak", randf_range(0.9, 1.1))
+	if GameData.settings["vibrate"]:
+		Input.vibrate_handheld(roundi(40 + strength * 120))
 	var any := false
 	for o in orders:
 		if o.picked:
