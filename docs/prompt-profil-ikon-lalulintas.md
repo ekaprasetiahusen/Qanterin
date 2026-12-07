@@ -1,5 +1,7 @@
 # Prompt: Rating Terkini, Profil Kurir, Ikon Bintang & Lalu Lintas Kota
 
+> Status: **sudah dikerjakan** (7 Des 2026).
+
 Salin semua isi blok di bawah ini ke Claude (bisa sekaligus atau per bagian A–D).
 
 ```

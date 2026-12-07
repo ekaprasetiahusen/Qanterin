@@ -28,6 +28,7 @@ var motor: Motor
 var camera: Camera3D
 var arrow: Node3D
 var hud: Hud
+var traffic: Traffic
 
 var warungs: Array[Place] = []
 var rumahs: Array[Place] = []
@@ -53,6 +54,10 @@ func _ready() -> void:
 	add_child(motor)
 	motor.crashed.connect(_on_crashed)
 
+	traffic = Traffic.new()
+	add_child(traffic)
+	traffic.setup(motor, GameData.level, int(GameData.settings["traffic"]))
+
 	camera = Camera3D.new()
 	camera.fov = 70.0
 	add_child(camera)
@@ -73,6 +78,7 @@ func _process(delta: float) -> void:
 	_update_camera(delta)
 	_tick_orders(delta)
 	_play_time += delta
+	GameData.add_travel(absf(motor.speed) * delta, delta)
 	if _play_time >= 10.0:
 		_play_time -= 10.0
 		GameData.quest_event("play", 10)
@@ -189,6 +195,7 @@ func _on_action() -> void:
 			o.picked = true
 			o.condition = 1.0
 			GameData.quest_event("pickup_at", 1, current_place.title)
+			GameData.record_pickup(current_place.title)
 		var first := picked[0]
 		Sound.play("ambil")
 		hud.show_toast("Pesanan aman di tas!\nGas ke %s!" % first.dropoff.title)
@@ -208,7 +215,7 @@ func _deliver(list: Array[Order]) -> void:
 		total += earned
 		best_stars = maxi(best_stars, stars)
 		orders.erase(o)
-		leveled = GameData.add_delivery(stars, earned, o.dropoff.title) or leveled
+		leveled = GameData.add_delivery(stars, earned, o.dropoff.title, o.time_limit - o.time_left) or leveled
 		last_customer = o.dropoff.title
 		GameData.quest_event("deliver")
 		GameData.quest_event("clean")
@@ -224,6 +231,7 @@ func _deliver(list: Array[Order]) -> void:
 	if leveled:
 		msg += "\nNAIK LEVEL %d! Pesanan makin seru!" % GameData.level
 	hud.show_toast(msg, 3.0)
+	hud.show_stars(best_stars)
 
 
 ## "Rating 4,4 (naik 0,1)" untuk notifikasi setelah antar.
@@ -239,6 +247,7 @@ func _rating_change(before: float, had_reviews: bool) -> String:
 func _on_crashed(strength: float) -> void:
 	Sound.play("tabrak", randf_range(0.9, 1.1))
 	GameData.quest_reset("clean")
+	GameData.record_crash()
 	if GameData.settings["vibrate"]:
 		Input.vibrate_handheld(roundi(40 + strength * 120))
 	var any := false
@@ -275,6 +284,11 @@ func active_targets() -> Array[Place]:
 		if p and not result.has(p):
 			result.append(p)
 	return result
+
+
+## Kendaraan warga untuk minimap (titik abu-abu).
+func minimap_traffic() -> Array[Vector3]:
+	return traffic.vehicle_positions() if traffic else ([] as Array[Vector3])
 
 
 func minimap_targets() -> Array:

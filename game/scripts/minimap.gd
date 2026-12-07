@@ -1,7 +1,7 @@
 extends Control
 class_name Minimap
 ## Peta kecil kota (utara di atas). Titik oranye = warung tempat jemput,
-## titik biru = rumah tujuan pesanan di tas, segitiga kuning = kamu.
+## titik biru = rumah tujuan pesanan di tas, titik abu-abu = kendaraan warga, segitiga kuning = kamu.
 
 const WORLD_SIZE := 136.0
 
@@ -29,6 +29,10 @@ func _draw() -> void:
 		var c := i * 30.0
 		draw_line(_to_map(Vector3(c, 0, -64)), _to_map(Vector3(c, 0, 64)), road, 8.0 * k)
 		draw_line(_to_map(Vector3(-64, 0, c)), _to_map(Vector3(64, 0, c)), road, 8.0 * k)
+
+	if main and main.has_method("minimap_traffic"):
+		for v: Vector3 in main.minimap_traffic():
+			draw_circle(_to_map(v), 3.5, Color(0.8, 0.82, 0.86, 0.9))
 
 	if main and main.has_method("minimap_targets"):
 		for t in main.minimap_targets():

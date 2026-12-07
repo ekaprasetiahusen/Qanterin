@@ -10,6 +10,8 @@ var fails := 0
 var order: Order
 var game_data: Node
 var menu: Control
+var npc_start := {}
+var crashes_before := 0
 
 
 func _ready() -> void:
@@ -44,12 +46,26 @@ func _process(_delta: float) -> void:
 	match frame:
 		5:
 			_check(main.warungs.size() == 4 and main.rumahs.size() == 8, "kota punya 4 warung & 8 rumah")
+			_check(main.traffic.vehicles.size() >= 2 and main.traffic.walkers.size() >= 3, "kendaraan (%d) & pejalan kaki (%d) muncul" % [main.traffic.vehicles.size(), main.traffic.walkers.size()])
+			for n in main.traffic.vehicles + main.traffic.walkers:
+				npc_start[n] = n.global_position
 			motor.gas_pressed = true
 			main._spawn_timer = 0.0  # percepat pesanan pertama (frame tes bisa sangat cepat)
 		60:
 			motor.gas_pressed = false
 			_check(motor.speed > 3.0, "motor bisa jalan (speed %.1f)" % motor.speed)
 			_check(main.orders.size() >= 1, "pesanan acak muncul otomatis")
+			var moved_v := 0
+			for v in main.traffic.vehicles:
+				if v.global_position.distance_to(npc_start[v]) > 0.5:
+					moved_v += 1
+			var moved_w := 0
+			for w in main.traffic.walkers:
+				if w.global_position.distance_to(npc_start[w]) > 0.3:
+					moved_w += 1
+			_check(moved_v > 0, "kendaraan warga bergerak (%d)" % moved_v)
+			_check(moved_w > 0, "pejalan kaki bergerak (%d)" % moved_w)
+			_check(game_data.stats["distance"] > 0.1, "jarak tempuh tercatat (%.1f m)" % game_data.stats["distance"])
 			main.orders.clear()
 			order = main.spawn_order(main.warungs[0], main.rumahs[0])
 		65:
@@ -70,6 +86,10 @@ func _process(_delta: float) -> void:
 			_check(game_data.money > 0, "dapat uang Rp %d" % game_data.money)
 			_check(FileAccess.file_exists("user://save.json"), "progres tersimpan")
 			_check(game_data.review_count() == 1 and game_data.recent_reviews[0]["name"] == order.dropoff.title, "ulasan pelanggan tercatat")
+			_check(game_data.stats["success"] == 1 and game_data.stats["fastest"] > 0.0, "statistik antar & waktu tercepat tercatat")
+			_check(game_data.favorite("warungs") == order.pickup.title, "warung favorit tercatat")
+			_check(main.hud._burst.visible, "ikon bintang hasil antar muncul")
+			_check(main.hud._rating_stars.value > 0.0, "ikon bintang rating di HUD")
 		110:
 			_shot("02_antar")
 			game_data.money = 100000
@@ -103,45 +123,66 @@ func _process(_delta: float) -> void:
 			main.hud.close_pause()
 			_check(not get_tree().paused, "lanjut dari pause")
 		140:
+			# Tabrak kendaraan warga dari depan.
+			var v: NpcVehicle = main.traffic.vehicles[0]
+			var fwd := -v.global_transform.basis.z
+			motor.global_position = v.global_position + fwd * 3.2 + Vector3(0, 0.3, 0)
+			motor.look_at(v.global_position + Vector3(0, 0.3, 0))
+			motor.speed = 12.0
+			motor.gas_pressed = true
+			crashes_before = game_data.stats["crashes"]
+		150:
+			motor.gas_pressed = false
+			_check(game_data.stats["crashes"] > crashes_before, "nabrak kendaraan warga = tabrakan")
+			_shot("05b_lalulintas")
+		160:
 			remove_child(main)
 			main.free()
 			menu = load("res://scenes/menu.tscn").instantiate()
 			add_child(menu)
-		150:
+		170:
 			_test_shop()
 			_test_quests()
 			_test_pass()
 			_test_rating()
+			_test_profile()
+			game_data.changed.emit()
+			_check(menu._stats.text.contains(Reviews.fmt(game_data.rating())), "rating di menu = rating terkini")
 			menu._refresh()
-		160:
+		180:
 			_shot("06_menu")
 			menu._open_screen(GarasiGaya)
-		170:
+		190:
 			_shot("07_garasi")
 			var shop: GarasiGaya = menu._screen
 			shop._select_tab(Catalog.TABS.size() - 1)
 			shop._select_item("lampu_sorot")
-		180:
+		200:
 			_shot("08_garasi_aksesoris")
 			menu._screen.close_screen()
-		185:
+		205:
 			menu._open_screen(QuestPassScreen)
-		200:
+		220:
 			_shot("09_quest_pass")
 			menu._screen.close_screen()
-		205:
+		225:
 			menu._open_screen(RatingCard)
-		215:
+		235:
 			_shot("10_rating")
 			menu._open_services()
 			_check(menu._screen is GarasiGaya and Reviews.SERVICES.has(menu._screen._selected), "Perbaiki Rating membuka tab Layanan")
-		225:
+		245:
 			_shot("11_layanan")
 			menu._screen._confirm_service()
-		230:
+		250:
 			_shot("12_konfirmasi_reset")
 			menu._screen.close_screen()
-		235:
+		255:
+			menu._open_screen(ProfileScreen)
+		265:
+			_shot("13_profil")
+			menu._screen.close_screen()
+		270:
 			game_data.reset_progress()
 			print("AUTOTEST DONE, gagal: ", fails)
 			get_tree().quit(fails)
@@ -288,3 +329,16 @@ func _test_rating() -> void:
 		gd.add_review(r[0], r[1])
 	gd.star_counts.assign([0, 3, 3, 6, 19, 44])
 	gd.save_game()
+
+func _test_profile() -> void:
+	var gd := game_data
+	gd.set_courier_name("  Andri Kurir Paling Ngebut Sekota  ")
+	_check(gd.courier_name.length() == gd.NAME_MAX, "nama kurir dipotong maks. 16 huruf")
+	gd.set_courier_name("   ")
+	_check(gd.courier_name == gd.DEFAULT_NAME, "nama kosong kembali ke nama awal")
+	gd.set_courier_name("Kurir Andri")
+	_check(Badges.earned(Badges.LIST[0]), "lencana Antar Pertama didapat")
+	_check(not Badges.earned(Badges.LIST[1]), "lencana 100 antar belum didapat")
+	gd.save_game()
+	gd.load_game()
+	_check(gd.courier_name == "Kurir Andri" and gd.stats["success"] >= 1, "profil & statistik tersimpan")

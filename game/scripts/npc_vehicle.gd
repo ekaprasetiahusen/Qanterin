@@ -1,0 +1,83 @@
+extends AnimatableBody3D
+class_name NpcVehicle
+## Kendaraan warga: jalan di lajur kiri mengikuti grid jalan, belok acak di perempatan,
+## melambat & berhenti kalau ada pemain/kendaraan/pejalan kaki di depannya.
+
+const LOOK_AHEAD := 7.5
+const HALF_WIDTH := 1.6
+
+var traffic: Traffic
+var max_speed := 7.0
+var speed := 0.0
+var _from: Vector2i
+var _to: Vector2i
+var _target: Vector3
+var _exiting := false   # true = sedang menuju akhir ruas (sebelum perempatan)
+
+
+func _ready() -> void:
+	sync_to_physics = false
+
+
+func start(a: Vector2i, b: Vector2i, pos: Vector3) -> void:
+	_from = a
+	_to = b
+	global_position = pos
+	var dir := _dir()
+	_target = Traffic.lane_point(Traffic.node_pos(_from), dir, 30.0 - Traffic.STOP_LINE)
+	_exiting = true
+	speed = max_speed * 0.7   # sudah melaju saat kota muncul
+	look_at(global_position + dir, Vector3.UP)
+
+
+func _dir() -> Vector3:
+	return (Traffic.node_pos(_to) - Traffic.node_pos(_from)).normalized()
+
+
+func _physics_process(delta: float) -> void:
+	var to_target := _target - global_position
+	to_target.y = 0.0
+	if to_target.length() < 0.6:
+		_next_target()
+		to_target = _target - global_position
+		to_target.y = 0.0
+
+	var forward := -global_transform.basis.z
+	var desired := 0.0 if _blocked(forward) else max_speed
+	speed = move_toward(speed, desired, (14.0 if desired < speed else 4.0) * delta)
+
+	var move_dir := to_target.normalized()
+	global_position += move_dir * minf(speed * delta, to_target.length())
+	if speed > 0.1:
+		# Putar halus ke arah gerak (belok di perempatan).
+		var want := Basis.looking_at(move_dir, Vector3.UP)
+		global_basis = global_basis.slerp(want, clampf(6.0 * delta, 0.0, 1.0)).orthonormalized()
+
+
+func _next_target() -> void:
+	if _exiting:
+		# Sampai mulut perempatan: pilih jalan berikutnya (tidak putar balik kalau bisa).
+		var options := Traffic.neighbors(_to)
+		if options.size() > 1:
+			options.erase(_from)
+		var next: Vector2i = options[randi() % options.size()]
+		_from = _to
+		_to = next
+		_target = Traffic.lane_point(Traffic.node_pos(_from), _dir(), Traffic.STOP_LINE)
+		_exiting = false
+	else:
+		_target = Traffic.lane_point(Traffic.node_pos(_from), _dir(), 30.0 - Traffic.STOP_LINE)
+		_exiting = true
+
+
+## Ada sesuatu tepat di depan?
+func _blocked(forward: Vector3) -> bool:
+	var right := Vector3(-forward.z, 0.0, forward.x)
+	for o in traffic.obstacles():
+		if o == self:
+			continue
+		var rel := o.global_position - global_position
+		var ahead := rel.dot(forward)
+		if ahead > 0.5 and ahead < LOOK_AHEAD and absf(rel.dot(right)) < HALF_WIDTH:
+			return true
+	return false

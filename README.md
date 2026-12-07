@@ -42,6 +42,11 @@ docs/      Dokumen desain dan aset toko Play Store
 2. Tambahkan satu baris di `ITEMS` pada `game/scripts/catalog.gd` (slot, nama, harga, model, warna).
 3. Untuk hadiah Pass, daftarkan juga di `PASS_FREE` / `PASS_PREMIUM_SPECIAL` pada `game/scripts/quests.gd`.
 
+## Lalu lintas & profil
+
+- NPC kota: `game/scripts/traffic.gd` (jumlah & jenis), `npc_vehicle.gd` (lajur kiri, belok di perempatan, berhenti kalau ada yang di depan), `npc_walker.gd` (trotoar & menyeberang).
+- Profil Kurir: `game/scripts/profile_screen.gd`; lencana di `game/scripts/badges.gd` (tambah lencana = tambah satu baris).
+
 ## Aturan repo
 
 - File besar (.blend, .glb, tekstur, audio) disimpan dengan Git LFS.

@@ -7,6 +7,8 @@ signal action_pressed
 signal menu_requested
 
 const MAP_SIZE := 180.0
+const STAR_ON := preload("res://assets/ui/bintang.svg")
+const STAR_OFF := preload("res://assets/ui/bintang_kosong.svg")
 
 var controls: TouchControls
 var minimap: Minimap
@@ -23,6 +25,12 @@ var _garage_root: CenterContainer
 var _garage_money: Label
 var _garage_rows := {}
 var _bag := Vector2i(0, 1)
+var _rating_row: HBoxContainer
+var _rating_stars: StarRow
+var _rating_label: Label
+var _burst: HBoxContainer
+var _burst_tween: Tween
+var _orders_key := ""
 
 
 func setup(p_motor: Motor, main: Node) -> void:
@@ -58,6 +66,34 @@ func setup(p_motor: Motor, main: Node) -> void:
 	_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_stats_label.size = Vector2(MAP_SIZE + 60.0, 0)
 
+	# Rating terkini dengan ikon bintang, di bawah statistik.
+	_rating_row = HBoxContainer.new()
+	_rating_row.add_theme_constant_override("separation", 6)
+	_rating_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rating_stars = StarRow.new(0.0, 22)
+	_rating_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_rating_row.add_child(_rating_stars)
+	_rating_label = _make_label(22)
+	_rating_label.get_parent().remove_child(_rating_label)
+	_rating_row.add_child(_rating_label)
+	add_child(_rating_row)
+
+	# Bintang hasil antar yang muncul satu per satu.
+	_burst = HBoxContainer.new()
+	_burst.alignment = BoxContainer.ALIGNMENT_CENTER
+	_burst.add_theme_constant_override("separation", 10)
+	_burst.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_burst.visible = false
+	for i in 5:
+		var star := TextureRect.new()
+		star.texture = STAR_OFF
+		star.custom_minimum_size = Vector2(56, 56)
+		star.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		star.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		star.pivot_offset = Vector2(28, 28)
+		_burst.add_child(star)
+	add_child(_burst)
+
 	_toast = _make_label(38)
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_theme_color_override("font_color", Color(1.0, 0.88, 0.25))
@@ -83,21 +119,58 @@ func set_action(enabled: bool, text: String) -> void:
 		controls.queue_redraw()
 
 
-## Tulis daftar pesanan aktif. Merah kalau waktunya tinggal sedikit.
+## Tulis daftar pesanan aktif + ikon bintang perkiraan (turun kalau telat / makanan terguncang).
+## Merah kalau waktunya tinggal sedikit.
 func update_orders(orders: Array[Order]) -> void:
-	if orders.is_empty():
-		_orders_label.text = "[i]Menunggu pesanan masuk...[/i]"
-		return
 	var lines: PackedStringArray = []
+	var stars: PackedInt32Array = []
 	for o in orders:
 		var t := int(ceilf(o.time_left))
 		var time_txt := "%d:%02d" % [t / 60, t % 60]
 		var color := "#ff5a4a" if o.time_left < 15.0 else "#ffffff"
 		var what := ("Antar ke [b]%s[/b]  (makanan %d%%)" % [o.dropoff.title, roundi(o.condition * 100.0)]) if o.picked \
 			else ("Jemput di [b]%s[/b]" % o.pickup.title)
-		lines.append("[color=%s]%s[/color]  %s  [color=#ffd21f]Rp %s[/color]" % [color, time_txt, what, rupiah(o.pay)])
-	_orders_label.text = "\n".join(lines)
+		lines.append("[color=%s]%s[/color]  %s  [color=#ffd21f]Rp %s[/color]  " % [color, time_txt, what, rupiah(o.pay)])
+		stars.append(o.stars())
+	var key := "\n".join(lines) + str(stars)
+	if key == _orders_key:
+		return
+	_orders_key = key
+	_orders_label.clear()
+	if orders.is_empty():
+		_orders_label.append_text("[i]Menunggu pesanan masuk...[/i]")
+		return
+	for i in lines.size():
+		if i > 0:
+			_orders_label.newline()
+		_orders_label.append_text(lines[i])
+		for s in 5:
+			_orders_label.add_image(STAR_ON if s < stars[i] else STAR_OFF, 22, 22)
 
+
+## Deretan 5 bintang hasil antar: muncul satu per satu dengan bunyi.
+func show_stars(count: int) -> void:
+	if _burst_tween:
+		_burst_tween.kill()
+	_burst.visible = true
+	_burst.modulate.a = 1.0
+	_burst_tween = create_tween()
+	for i in 5:
+		var star: TextureRect = _burst.get_child(i)
+		star.texture = STAR_OFF
+		star.scale = Vector2.ONE
+	for i in 5:
+		var star: TextureRect = _burst.get_child(i)
+		_burst_tween.tween_interval(0.18)
+		if i < count:
+			_burst_tween.tween_callback(func() -> void:
+				star.texture = STAR_ON
+				star.scale = Vector2(1.6, 1.6)
+				Sound.play("klik", 1.0 + i * 0.12))
+			_burst_tween.tween_property(star, "scale", Vector2.ONE, 0.15)
+	_burst_tween.tween_interval(2.2)
+	_burst_tween.tween_property(_burst, "modulate:a", 0.0, 0.5)
+	_burst_tween.tween_callback(func() -> void: _burst.visible = false)
 
 func show_toast(text: String, duration := 2.5) -> void:
 	_toast.text = text
@@ -140,7 +213,7 @@ func open_pause() -> void:
 	var info := UiKit.body("Pesanan menunggu. Timer berhenti selama jeda.", 22)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
-	for entry in [["Lanjut Antar!", close_pause], ["Cara Main", _show_how_to_play],
+	for entry in [["Lanjut Antar!", close_pause], ["Profil Kurir", _show_profile], ["Cara Main", _show_how_to_play],
 			["Pengaturan", _show_settings], ["Ke Menu Utama", func() -> void: menu_requested.emit()]]:
 		var b := UiKit.button(entry[0], Vector2(360, 70))
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -167,6 +240,15 @@ func back_pressed() -> void:
 			close_pause()
 	else:
 		open_pause()
+
+
+func _show_profile() -> void:
+	_pause_root.visible = false
+	var screen := ProfileScreen.new()
+	screen.closed.connect(func() -> void:
+		if _pause_root:
+			_pause_root.visible = true)
+	add_child(screen)
 
 
 func _show_settings() -> void:
@@ -222,13 +304,18 @@ func _process(_delta: float) -> void:
 	_pause_btn.position = Vector2(_garage_btn.position.x - 12.0 - _pause_btn.size.x, m.y)
 	_toast.size = Vector2(w, 0)
 	_toast.position = Vector2(0, m.y + 140.0)
+	_rating_row.position = Vector2(w - m.z - _rating_row.size.x, _stats_label.position.y + _stats_label.size.y + 2.0)
+	_burst.size = Vector2(w, 60)
+	_burst.position = Vector2(0, _toast.position.y + _toast.size.y + 8.0)
 
 
 func _refresh_stats() -> void:
-	var rating_txt := "-" if GameData.review_count() == 0 else "%s (%d)" % [Reviews.fmt(GameData.rating()), GameData.review_count()]
-	_stats_label.text = "Rp %s\nLevel %d  (%d/%d)\nRating %s\nTas %d/%d" % [
+	_stats_label.text = "Rp %s\nLevel %d  (%d/%d)\nTas %d/%d" % [
 		rupiah(GameData.money), GameData.level, GameData.level_progress,
-		GameData.DELIVERIES_PER_LEVEL, rating_txt, _bag.x, _bag.y]
+		GameData.DELIVERIES_PER_LEVEL, _bag.x, _bag.y]
+	var count := GameData.review_count()
+	_rating_stars.value = GameData.rating()
+	_rating_label.text = "-" if count == 0 else "%s (%d)" % [Reviews.fmt(GameData.rating()), count]
 	if _garage_root and _garage_root.visible:
 		_refresh_garage()
 

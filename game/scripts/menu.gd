@@ -5,6 +5,7 @@ const GAME_SCENE := "res://scenes/main.tscn"
 
 var _showcase: Showcase
 var _stats: Button
+var _stats_stars: StarRow
 var _quest_dot: Panel
 var _screen: Control
 
@@ -66,7 +67,13 @@ func _ready() -> void:
 	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
 		stats.add_theme_color_override(c, UiTheme.CREAM)
 	stats.pressed.connect(_open_screen.bind(RatingCard))
-	col.add_child(stats)
+	var stats_row := HBoxContainer.new()
+	stats_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_stats_stars = StarRow.new(0.0, 20)
+	_stats_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stats_row.add_child(_stats_stars)
+	stats_row.add_child(stats)
+	col.add_child(stats_row)
 
 	col.add_child(_spacer(10))
 	var fresh := GameData.total_deliveries == 0 and GameData.money == 0
@@ -78,10 +85,13 @@ func _ready() -> void:
 	var mid := HBoxContainer.new()
 	mid.alignment = BoxContainer.ALIGNMENT_CENTER
 	mid.add_theme_constant_override("separation", 16)
-	var shop := UiKit.button("Garasi Gaya", Vector2(260, 70), 26)
+	var profile := UiKit.button("Profil", Vector2(160, 70), 26)
+	profile.pressed.connect(_open_screen.bind(ProfileScreen))
+	mid.add_child(profile)
+	var shop := UiKit.button("Garasi Gaya", Vector2(220, 70), 26)
 	shop.pressed.connect(_open_screen.bind(GarasiGaya))
 	mid.add_child(shop)
-	var quest := UiKit.button("Quest & Pass", Vector2(260, 70), 26)
+	var quest := UiKit.button("Quest & Pass", Vector2(220, 70), 26)
 	quest.pressed.connect(_open_screen.bind(QuestPassScreen))
 	_quest_dot = _make_dot()
 	quest.add_child(_quest_dot)
@@ -111,6 +121,7 @@ func _ready() -> void:
 	add_child(version)
 
 	_refresh()
+	GameData.changed.connect(_refresh)   # rating & dompet selalu terkini
 	Sound.set_engine(false)
 	Sound.play_music()
 
@@ -126,8 +137,9 @@ func _notification(what: int) -> void:
 ## Perbarui statistik, motor di panggung, dan titik merah hadiah.
 func _refresh() -> void:
 	var rating := "Belum ada rating" if GameData.review_count() == 0 \
-		else "Rating %s (%d)" % [Reviews.fmt(GameData.rating()), GameData.review_count()]
-	_stats.text = "Dompet Rp %s   •   Level %d   •   %s  ›" % [Hud.rupiah(GameData.money), GameData.level, rating]
+		else "%s (%d)" % [Reviews.fmt(GameData.rating()), GameData.review_count()]
+	_stats.text = "%s  •  Rp %s  •  Lv %d  •  %s  ›" % [GameData.courier_name, Hud.rupiah(GameData.money), GameData.level, rating]
+	_stats_stars.value = GameData.rating()
 	_showcase.set_equipped(GameData.equipped)
 	_quest_dot.visible = GameData.has_unclaimed()
 
@@ -160,7 +172,7 @@ func _make_dot() -> Panel:
 	sb.border_color = Color.WHITE
 	dot.add_theme_stylebox_override("panel", sb)
 	dot.size = Vector2(24, 24)
-	dot.position = Vector2(244, -8)
+	dot.position = Vector2(204, -8)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return dot
 

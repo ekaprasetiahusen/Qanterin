@@ -29,7 +29,7 @@ var reset_count := 0              # sudah berapa kali Paket Mulai Bersih dipakai
 var upgrades := {"speed": 0, "brake": 0, "bag": 0}
 
 ## Pengaturan: volume musik & efek (0-1), sensitivitas setir (0,5-1,5), getar.
-var settings := {"music": 0.7, "sfx": 0.9, "steer": 1.0, "vibrate": true}
+var settings := {"music": 0.7, "sfx": 0.9, "steer": 1.0, "vibrate": true, "traffic": 1}
 
 ## Garasi Gaya: item yang dimiliki & dipakai (lihat Catalog).
 var owned: Array[String] = []
@@ -50,11 +50,18 @@ var pass_premium := false
 var pass_claimed_free: Array[int] = []
 var pass_claimed_premium: Array[int] = []
 
+## Profil kurir & statistik sepanjang masa (lihat ProfileScreen dan Badges).
+const NAME_MAX := 16
+const DEFAULT_NAME := "Kurir Qanterin"
+var courier_name := DEFAULT_NAME
+var stats := {}
+
 ## Hanya untuk uji otomatis: paksa tanggal "YYYY-MM-DD".
 var date_override := ""
 
 
 func _ready() -> void:
+	stats = empty_stats()
 	_reset_cosmetics()
 	load_game()
 	ensure_daily()
@@ -162,11 +169,24 @@ func buy_upgrade(key: String) -> bool:
 
 
 ## Catat pesanan sukses. Mengembalikan true kalau naik level.
-func add_delivery(stars: int, earned: int, customer := "Pelanggan") -> bool:
+func add_delivery(stars: int, earned: int, customer := "Pelanggan", duration := -1.0) -> bool:
 	money += earned
 	total_deliveries += 1
 	total_stars += stars
 	add_review(stars, customer)
+	stats["success"] += 1
+	stats["money_earned"] += earned
+	_bump(stats["customers"], customer)
+	stats["clean_run"] += 1
+	stats["best_clean_run"] = maxi(stats["best_clean_run"], stats["clean_run"])
+	if stars == 5:
+		stats["five_total"] += 1
+		stats["five_run"] += 1
+		stats["best_five_run"] = maxi(stats["best_five_run"], stats["five_run"])
+	else:
+		stats["five_run"] = 0
+	if duration > 0.0 and (stats["fastest"] <= 0.0 or duration < stats["fastest"]):
+		stats["fastest"] = duration
 	level_progress += 1
 	var leveled := false
 	if level < MAX_LEVEL and level_progress >= DELIVERIES_PER_LEVEL:
@@ -184,9 +204,74 @@ func record_failure(customer := "Pelanggan") -> void:
 	total_deliveries += 1
 	total_stars += 1
 	add_review(1, customer)
+	stats["late"] += 1
+	stats["five_run"] = 0
 	quest_reset("no_late")
 	save_game()
 	changed.emit()
+
+
+# --- Profil & statistik ------------------------------------------------------------
+
+static func empty_stats() -> Dictionary:
+	return {
+		"success": 0, "late": 0, "money_earned": 0, "distance": 0.0, "play_time": 0.0,
+		"fastest": 0.0, "five_total": 0, "five_run": 0, "best_five_run": 0,
+		"clean_run": 0, "best_clean_run": 0, "crashes": 0, "warungs": {}, "customers": {},
+	}
+
+
+static func _bump(counter: Dictionary, key: String) -> void:
+	counter[key] = int(counter.get(key, 0)) + 1
+
+
+func record_pickup(warung: String) -> void:
+	_bump(stats["warungs"], warung)
+
+
+func record_crash() -> void:
+	stats["crashes"] += 1
+	stats["clean_run"] = 0
+
+
+## Jarak (meter) & waktu main (detik). Tersimpan bersama simpanan berikutnya.
+func add_travel(meters: float, seconds: float) -> void:
+	stats["distance"] += meters
+	stats["play_time"] += seconds
+
+
+## Nama yang paling sering muncul di penghitung ("-" kalau kosong).
+func favorite(kind: String) -> String:
+	var best := "-"
+	var most := 0
+	var counter: Dictionary = stats[kind]
+	for k: String in counter:
+		if int(counter[k]) > most:
+			most = int(counter[k])
+			best = k
+	return best
+
+
+func on_time_percent() -> int:
+	var total := int(stats["success"]) + int(stats["late"])
+	return 0 if total == 0 else roundi(100.0 * int(stats["success"]) / total)
+
+
+func set_courier_name(text: String) -> void:
+	text = text.strip_edges().left(NAME_MAX)
+	courier_name = text if text != "" else DEFAULT_NAME
+	save_game()
+	changed.emit()
+
+
+## Nilai untuk lencana (lihat Badges.LIST).
+func badge_value(stat: String) -> float:
+	match stat:
+		"items":
+			return owned.size() - Catalog.starter_items().size()
+		"fastest_ok":
+			return 1.0 if float(stats["fastest"]) > 0.0 and float(stats["fastest"]) <= Badges.FAST_SECONDS else 0.0
+	return float(stats.get(stat, 0))
 
 
 # --- Garasi Gaya ----------------------------------------------------------------
@@ -415,6 +500,7 @@ func save_game() -> void:
 		"star_counts": star_counts,
 		"recent_reviews": recent_reviews,
 		"reset_count": reset_count,
+		"profile": {"name": courier_name, "stats": stats},
 		"upgrades": upgrades,
 		"settings": settings,
 		"owned": owned,
@@ -460,6 +546,22 @@ func load_game() -> void:
 			recent_reviews.append({"stars": clampi(int(r.get("stars", 1)), 1, 5),
 				"name": String(r.get("name", "")), "text": String(r.get("text", ""))})
 	reset_count = int(d.get("reset_count", 0))
+	var prof: Dictionary = d.get("profile", {})
+	courier_name = String(prof.get("name", DEFAULT_NAME)).left(NAME_MAX)
+	stats = empty_stats()
+	var st_saved: Dictionary = prof.get("stats", {})
+	for k: String in stats:
+		if not st_saved.has(k):
+			continue
+		match typeof(stats[k]):
+			TYPE_INT:
+				stats[k] = int(st_saved[k])
+			TYPE_FLOAT:
+				stats[k] = float(st_saved[k])
+			TYPE_DICTIONARY:
+				var src: Dictionary = st_saved[k]
+				for who: String in src:
+					stats[k][who] = int(src[who])
 	var up: Dictionary = d.get("upgrades", {})
 	for key in upgrades.keys():
 		upgrades[key] = clampi(int(up.get(key, 0)), 0, int(UPGRADES[key]["max"]))
@@ -468,6 +570,7 @@ func load_game() -> void:
 	settings["sfx"] = clampf(float(st.get("sfx", 0.9)), 0.0, 1.0)
 	settings["steer"] = clampf(float(st.get("steer", 1.0)), 0.5, 1.5)
 	settings["vibrate"] = bool(st.get("vibrate", true))
+	settings["traffic"] = clampi(int(st.get("traffic", 1)), 0, 2)   # 0 Sepi, 1 Normal, 2 Ramai
 
 	# Kosmetik: abaikan id yang sudah tidak ada di katalog.
 	_reset_cosmetics()
@@ -535,6 +638,7 @@ func reset_progress() -> void:
 	star_counts = [0, 0, 0, 0, 0, 0]
 	recent_reviews = []
 	reset_count = 0
+	stats = empty_stats()
 	upgrades = {"speed": 0, "brake": 0, "bag": 0}
 	_reset_cosmetics()
 	quest_date = ""

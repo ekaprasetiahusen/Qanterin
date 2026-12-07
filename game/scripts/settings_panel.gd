@@ -1,6 +1,6 @@
 extends CenterContainer
 class_name SettingsPanel
-## Panel Pengaturan: volume musik, volume efek, sensitivitas setir, getar.
+## Panel Pengaturan: volume musik, volume efek, sensitivitas setir, getar, lalu lintas.
 ## Dipakai di menu utama dan menu pause. Tersimpan otomatis.
 
 signal closed
@@ -33,6 +33,23 @@ func _ready() -> void:
 		if on:
 			Input.vibrate_handheld(80))
 	box.add_child(vib)
+
+	# Lalu lintas: Sepi untuk HP yang berat, Ramai untuk kota yang hidup.
+	var traffic_row := HBoxContainer.new()
+	traffic_row.add_theme_constant_override("separation", 12)
+	var tl := Label.new()
+	tl.text = "Lalu lintas"
+	tl.custom_minimum_size = Vector2(260, 0)
+	traffic_row.add_child(tl)
+	var group := ButtonGroup.new()
+	for i in 3:
+		var b := UiKit.button(["Sepi", "Normal", "Ramai"][i], Vector2(140, 52), 22)
+		b.toggle_mode = true
+		b.button_group = group
+		b.button_pressed = int(GameData.settings["traffic"]) == i
+		b.pressed.connect(GameData.set_setting.bind("traffic", i))
+		traffic_row.add_child(b)
+	box.add_child(traffic_row)
 
 	var close := UiKit.button("Simpan & Tutup", Vector2(320, 72))
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

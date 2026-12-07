@@ -54,6 +54,10 @@ PALET = {
     "cat_tas": "ff7a1a",
     "cat_knalpot": "b8bec7",
     "neon": "2ef2ff",
+    "baju": "3aa856",
+    "cat_mobil": "e0392b",
+    "rambut": "2a1a10",
+    "lampu_rem": "d62828",
 }
 
 _materials = {}
@@ -329,6 +333,78 @@ def buat_lampu_sorot():
     return c
 
 
+# --- Warga & kendaraan kota (NPC) ---------------------------------------------
+# Material "baju" dan "cat_mobil" diwarnai acak oleh game supaya kota terlihat ramai.
+
+def buat_warga():
+    """Warga berdiri, tinggi +-1,7 m, menghadap depan (+Y)."""
+    c = new_collection("warga")
+    for side, x in (("k", -0.1), ("n", 0.1)):
+        box(c, f"kaki_{side}", (0.14, 0.16, 0.8), (x, 0, 0.42), "biru_celana")
+        box(c, f"sepatu_{side}", (0.15, 0.24, 0.08), (x, 0.04, 0.04), "hitam")
+        box(c, f"lengan_{side}", (0.11, 0.12, 0.6), (x * 2.7, 0, 1.12), "baju")
+        box(c, f"tangan_{side}", (0.1, 0.1, 0.1), (x * 2.7, 0, 0.78), "kulit")
+    box(c, "badan", (0.42, 0.24, 0.62), (0, 0, 1.13), "baju")
+    box(c, "leher", (0.12, 0.12, 0.08), (0, 0, 1.48), "kulit")
+    ico(c, "kepala", 0.15, (0, 0, 1.64), "kulit")
+    ico(c, "rambut", 0.155, (0, -0.03, 1.69), "rambut", scale=(1, 1, 0.75))
+    return c
+
+
+def buat_gerobak():
+    """Gerobak dagang yang didorong warga dari belakang (pegangan di -Y)."""
+    c = new_collection("gerobak")
+    box(c, "bak", (0.9, 1.4, 0.6), (0, 0.4, 0.75), "kayu")
+    box(c, "etalase", (0.85, 0.9, 0.5), (0, 0.5, 1.3), "kaca")
+    box(c, "atap", (1.1, 1.6, 0.06), (0, 0.4, 1.75), "baju")
+    for i, (x, y) in enumerate(((-0.45, 0.0), (0.45, 0.0), (-0.45, 0.9), (0.45, 0.9))):
+        cylinder(c, f"tiang_{i}", 0.025, 0.5, (x, y, 1.5), "kayu_gelap", verts=6)
+    for i, x in enumerate((-0.5, 0.5)):
+        cylinder(c, f"roda_{i}", 0.25, 0.08, (x, 0.4, 0.25), "hitam", rot=(0, 90, 0), verts=12)
+        box(c, f"pegangan_{i}", (0.05, 0.7, 0.05), (x * 0.8, -0.55, 0.95), "kayu_gelap", rot=(-15, 0, 0))
+    return c
+
+
+def _roda_mobil(c, y_front, y_back, width, r=0.32):
+    for i, (x, y) in enumerate(((-width, y_front), (width, y_front), (-width, y_back), (width, y_back))):
+        cylinder(c, f"roda_{i}", r, 0.22, (x, y, r), "hitam", rot=(0, 90, 0), verts=12)
+        cylinder(c, f"velg_{i}", r * 0.5, 0.24, (x, y, r), "abu", rot=(0, 90, 0), verts=8)
+
+
+def buat_mobil():
+    """Mobil kecil 1,7 x 3,6 m."""
+    c = new_collection("mobil")
+    _roda_mobil(c, 1.15, -1.15, 0.78)
+    box(c, "bodi", (1.7, 3.6, 0.7), (0, 0, 0.7), "cat_mobil")
+    box(c, "kabin", (1.5, 1.9, 0.6), (0, -0.25, 1.35), "cat_mobil")
+    box(c, "kaca_depan", (1.42, 0.06, 0.48), (0, 0.72, 1.33), "kaca", rot=(-25, 0, 0))
+    box(c, "kaca_belakang", (1.42, 0.06, 0.45), (0, -1.21, 1.33), "kaca", rot=(20, 0, 0))
+    box(c, "kaca_samping", (1.54, 1.5, 0.4), (0, -0.25, 1.38), "kaca")
+    for side, x in (("k", -0.6), ("n", 0.6)):
+        box(c, f"lampu_{side}", (0.3, 0.06, 0.15), (x, 1.81, 0.8), "kuning")
+        box(c, f"lampu_rem_{side}", (0.3, 0.06, 0.15), (x, -1.81, 0.8), "lampu_rem")
+    box(c, "bumper_depan", (1.72, 0.12, 0.18), (0, 1.82, 0.45), "abu_gelap")
+    box(c, "bumper_belakang", (1.72, 0.12, 0.18), (0, -1.82, 0.45), "abu_gelap")
+    return c
+
+
+def buat_angkot():
+    """Minibus kota 1,7 x 4,2 m, pintu samping terbuka, list garis di samping."""
+    c = new_collection("angkot")
+    _roda_mobil(c, 1.4, -1.35, 0.78)
+    box(c, "bodi", (1.7, 4.2, 1.6), (0, 0, 1.25), "cat_mobil")
+    box(c, "list_samping", (1.72, 4.0, 0.14), (0, 0, 1.0), "krem")
+    box(c, "kaca_depan", (1.5, 0.06, 0.6), (0, 2.12, 1.65), "kaca", rot=(-10, 0, 0))
+    box(c, "jendela_samping", (1.72, 2.6, 0.5), (0, -0.4, 1.7), "kaca")
+    box(c, "atap_rak", (1.4, 2.4, 0.08), (0, -0.3, 2.1), "abu_gelap")
+    box(c, "papan_trayek", (0.9, 0.06, 0.2), (0, 2.12, 2.0), "kuning")
+    for side, x in (("k", -0.6), ("n", 0.6)):
+        box(c, f"lampu_{side}", (0.3, 0.06, 0.15), (x, 2.11, 0.75), "kuning")
+        box(c, f"lampu_rem_{side}", (0.25, 0.06, 0.2), (x, -2.11, 0.8), "lampu_rem")
+    box(c, "bumper_depan", (1.72, 0.12, 0.2), (0, 2.13, 0.45), "abu_gelap")
+    return c
+
+
 def buat_warung():
     c = new_collection("warung")
     box(c, "dinding", (10, 8, 3.5), (0, 0, 1.75), "krem_gelap")
@@ -427,6 +503,7 @@ def main():
         buat_spion_bulat, buat_spion_kotak, buat_spion_tanduk,
         buat_tas_kotak, buat_tas_termos,
         buat_kaca_bening, buat_kaca_tinggi, buat_knalpot_racing, buat_lampu_sorot,
+        buat_warga, buat_gerobak, buat_mobil, buat_angkot,
         buat_warung, buat_rumah, buat_jalan, buat_pohon,
     ]
     for i, build in enumerate(builders):
