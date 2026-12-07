@@ -104,6 +104,9 @@ func _select_tab(index: int) -> void:
 	_tab = index
 	for i in _tab_buttons.size():
 		_tab_buttons[i].modulate = Color.WHITE if i == index else Color(0.75, 0.75, 0.8)
+	if Catalog.TABS[index].get("services", false):
+		_select_item(String(Reviews.SERVICES.keys()[0]))
+		return
 	var slots: Array = Catalog.TABS[index]["slots"]
 	var first := String(GameData.equipped.get(slots[0], ""))
 	if first == "":
@@ -113,6 +116,10 @@ func _select_tab(index: int) -> void:
 
 func _select_item(id: String) -> void:
 	_selected = id
+	if Reviews.SERVICES.has(id):
+		_showcase.set_equipped(GameData.equipped)
+		_refresh()
+		return
 	var preview := GameData.equipped.duplicate()
 	preview[Catalog.item(id)["slot"]] = id
 	_showcase.set_equipped(preview)
@@ -137,8 +144,21 @@ func _refresh() -> void:
 	for c in _grid.get_children():
 		_grid.remove_child(c)
 		c.queue_free()
-	for id in Catalog.items_in_slots(Catalog.TABS[_tab]["slots"]):
-		_grid.add_child(_make_card(id))
+	if Catalog.TABS[_tab].get("services", false):
+		for id: String in Reviews.SERVICES:
+			_grid.add_child(_make_service_card(id))
+	else:
+		for id in Catalog.items_in_slots(Catalog.TABS[_tab]["slots"]):
+			_grid.add_child(_make_card(id))
+
+	if Reviews.SERVICES.has(_selected):
+		var svc: Dictionary = Reviews.SERVICES[_selected]
+		var price := GameData.service_price(_selected)
+		_sel_name.text = String(svc["name"])
+		_sel_info.text = "%s\nRating sekarang: %s (%d ulasan)" % [svc["desc"], GameData.rating_text(), GameData.review_count()]
+		_action.text = "Beli & Pakai Rp " + Hud.rupiah(price)
+		_action.disabled = GameData.money < price or not GameData.service_usable(_selected)
+		return
 
 	var info := Catalog.item(_selected)
 	var slot := String(info["slot"])
@@ -188,7 +208,63 @@ func _make_card(id: String) -> Button:
 	return card
 
 
+## Buka langsung tab Layanan (dari kartu Rating Kurir).
+func open_services() -> void:
+	for i in Catalog.TABS.size():
+		if Catalog.TABS[i].get("services", false):
+			_select_tab(i)
+
+
+func _make_service_card(id: String) -> Button:
+	var usable := GameData.service_usable(id)
+	var status := "Rp " + Hud.rupiah(GameData.service_price(id)) if usable else "Belum bisa dipakai"
+	var card := UiKit.button("%s\n%s" % [Reviews.SERVICES[id]["name"], status], Vector2(220, 104), 20)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(1, 1, 1, 0.08)
+	normal.set_corner_radius_all(16)
+	normal.set_border_width_all(4 if id == _selected else 2)
+	normal.border_color = UiTheme.YELLOW if id == _selected else Color(1, 1, 1, 0.2)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		card.add_theme_stylebox_override(state, normal)
+	card.pressed.connect(_select_item.bind(id))
+	return card
+
+
+## Item Layanan dipakai langsung, jadi minta konfirmasi dulu.
+func _confirm_service() -> void:
+	var id := _selected
+	var parts := UiKit.overlay(self)
+	var root: Control = parts[0]
+	var box: VBoxContainer = parts[1]
+	box.add_child(UiKit.title(String(Reviews.SERVICES[id]["name"])))
+	var what := "Hapus 1 ulasan terburuk dari rating %s (%d ulasan)?" if id == "kupon_maaf" \
+		else "Reset rating %s (%d ulasan) jadi \"Belum ada rating\"?"
+	var body := UiKit.body((what % [GameData.rating_text(), GameData.review_count()]) \
+		+ "\nHarga Rp %s. Tidak bisa dibatalkan." % Hud.rupiah(GameData.service_price(id)))
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(body)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 20)
+	var no := UiKit.button("Batal", Vector2(200, 66))
+	no.pressed.connect(root.queue_free)
+	var yes := UiKit.button("Ya, Pakai", Vector2(220, 66))
+	yes.pressed.connect(func() -> void:
+		root.queue_free()
+		if GameData.use_service(id):
+			Sound.play("sukses")
+		_refresh())
+	row.add_child(no)
+	row.add_child(yes)
+	box.add_child(row)
+
+
 func _on_action() -> void:
+	if Reviews.SERVICES.has(_selected):
+		_confirm_service()
+		return
 	var info := Catalog.item(_selected)
 	var slot := String(info["slot"])
 	if GameData.equipped.get(slot, "") == _selected:

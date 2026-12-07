@@ -126,7 +126,7 @@ func _tick_orders(delta: float) -> void:
 		o.time_left -= delta
 		if o.time_left <= 0.0:
 			orders.erase(o)
-			GameData.record_failure()
+			GameData.record_failure(o.dropoff.title)
 			Sound.play("gagal")
 			hud.show_toast("Waduh! Pesanan ke %s batal.\nWaktunya habis." % o.dropoff.title)
 
@@ -199,13 +199,17 @@ func _deliver(list: Array[Order]) -> void:
 	var best_stars := 0
 	var leveled := false
 	var multi := _carried_count() >= 2
+	var rating_before := GameData.rating()
+	var had_reviews := GameData.review_count() > 0
+	var last_customer := ""
 	for o in list:
 		var stars := o.stars()
 		var earned := o.pay + o.tip()
 		total += earned
 		best_stars = maxi(best_stars, stars)
 		orders.erase(o)
-		leveled = GameData.add_delivery(stars, earned) or leveled
+		leveled = GameData.add_delivery(stars, earned, o.dropoff.title) or leveled
+		last_customer = o.dropoff.title
 		GameData.quest_event("deliver")
 		GameData.quest_event("clean")
 		GameData.quest_event("no_late")
@@ -215,11 +219,21 @@ func _deliver(list: Array[Order]) -> void:
 		if multi:
 			GameData.quest_event("multi")
 	var cheer: String = ["Sampai juga...", "Sampai juga...", "Lumayan, Kurir!", "Mantap!", "SEMPURNA!"][best_stars - 1]
-	var msg := "%s  %d/5 bintang\n+Rp %s" % [cheer, best_stars, Hud.rupiah(total)]
+	var msg := "%s  %d/5 bintang dari %s\n+Rp %s   %s" % [cheer, best_stars, last_customer, Hud.rupiah(total), _rating_change(rating_before, had_reviews)]
 	Sound.play("naik_level" if leveled else "sukses")
 	if leveled:
 		msg += "\nNAIK LEVEL %d! Pesanan makin seru!" % GameData.level
 	hud.show_toast(msg, 3.0)
+
+
+## "Rating 4,4 (naik 0,1)" untuk notifikasi setelah antar.
+func _rating_change(before: float, had_reviews: bool) -> String:
+	var now := GameData.rating()
+	var text := "Rating " + Reviews.fmt(now)
+	var diff := snappedf(now, 0.1) - snappedf(before, 0.1)
+	if had_reviews and absf(diff) >= 0.05:
+		text += " (%s %s)" % ["naik" if diff > 0 else "turun", Reviews.fmt(absf(diff))]
+	return text
 
 
 func _on_crashed(strength: float) -> void:

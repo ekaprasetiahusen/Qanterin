@@ -225,8 +225,8 @@ func _process(_delta: float) -> void:
 
 
 func _refresh_stats() -> void:
-	var rating_txt := "-" if GameData.total_deliveries == 0 else "%.1f" % GameData.rating()
-	_stats_label.text = "Rp %s\nLevel %d  (%d/%d)\nRating %s / 5\nTas %d/%d" % [
+	var rating_txt := "-" if GameData.review_count() == 0 else "%s (%d)" % [Reviews.fmt(GameData.rating()), GameData.review_count()]
+	_stats_label.text = "Rp %s\nLevel %d  (%d/%d)\nRating %s\nTas %d/%d" % [
 		rupiah(GameData.money), GameData.level, GameData.level_progress,
 		GameData.DELIVERIES_PER_LEVEL, rating_txt, _bag.x, _bag.y]
 	if _garage_root and _garage_root.visible:

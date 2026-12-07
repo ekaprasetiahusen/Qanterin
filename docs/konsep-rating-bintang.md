@@ -1,6 +1,6 @@
 # Konsep: Rating Bintang Kurir (gaya Play Store)
 
-> Status: **konsep v2**. Keputusan 1–3 sudah disetujui (7 Des 2026). Bagian 5 (item reset) menunggu persetujuan. Belum ada kode yang diubah.
+> Status: **disetujui & sudah dibuat** (7 Des 2026). Kode: `scripts/reviews.gd`, `scripts/rating_card.gd`, `scripts/star_row.gd`, data di `scripts/game_data.gd`.
 
 ## Kondisi sekarang
 
@@ -95,7 +95,10 @@ Aturan:
 
 Tampilan di kartu Rating Kurir: tombol kecil **"Perbaiki Rating"** yang langsung membuka tab Layanan di Garasi Gaya.
 
-## Pertanyaan untuk disetujui
+## Keputusan item reset (disetujui)
 
-1. Dua item (Kupon Maaf Rp 15.000 + Paket Mulai Bersih Rp 100.000 naik bertahap) oke, atau cukup reset total saja?
-2. Harga sudah pas? (Rata-rata pendapatan pemain sekitar Rp 10.000–20.000 per pesanan.)
+- Pakai kedua item: Kupon Maaf Rp 15.000 dan Paket Mulai Bersih Rp 100.000 (+Rp 50.000 tiap pakai, maks. Rp 300.000).
+
+## Catatan implementasi
+
+- Notifikasi memakai kata "naik/turun" (bukan simbol ▲▼) dan bintang digambar sendiri, supaya tampil sama di semua HP.

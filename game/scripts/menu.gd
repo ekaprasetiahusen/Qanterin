@@ -4,7 +4,7 @@ extends Control
 const GAME_SCENE := "res://scenes/main.tscn"
 
 var _showcase: Showcase
-var _stats: Label
+var _stats: Button
 var _quest_dot: Panel
 var _screen: Control
 
@@ -58,11 +58,14 @@ func _ready() -> void:
 	tagline.add_theme_constant_override("outline_size", 8)
 	col.add_child(tagline)
 
-	var stats := Label.new()
+	# Statistik bisa disentuh untuk membuka kartu Rating Kurir.
+	var stats := UiKit.button("", Vector2(0, 44), 22)
 	_stats = stats
-	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stats.add_theme_font_size_override("font_size", 22)
-	stats.add_theme_color_override("font_color", UiTheme.CREAM)
+	stats.flat = true
+	stats.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	for c in ["font_color", "font_hover_color", "font_pressed_color"]:
+		stats.add_theme_color_override(c, UiTheme.CREAM)
+	stats.pressed.connect(_open_screen.bind(RatingCard))
 	col.add_child(stats)
 
 	col.add_child(_spacer(10))
@@ -122,8 +125,9 @@ func _notification(what: int) -> void:
 
 ## Perbarui statistik, motor di panggung, dan titik merah hadiah.
 func _refresh() -> void:
-	var rating := "-" if GameData.total_deliveries == 0 else "%.1f" % GameData.rating()
-	_stats.text = "Dompet Rp %s   •   Level %d   •   Rating %s" % [Hud.rupiah(GameData.money), GameData.level, rating]
+	var rating := "Belum ada rating" if GameData.review_count() == 0 \
+		else "Rating %s (%d)" % [Reviews.fmt(GameData.rating()), GameData.review_count()]
+	_stats.text = "Dompet Rp %s   •   Level %d   •   %s  ›" % [Hud.rupiah(GameData.money), GameData.level, rating]
 	_showcase.set_equipped(GameData.equipped)
 	_quest_dot.visible = GameData.has_unclaimed()
 
@@ -134,7 +138,17 @@ func _open_screen(screen_class: Variant) -> void:
 		return
 	_screen = screen_class.new()
 	_screen.connect("closed", _refresh)
+	if _screen.has_signal("services_requested"):
+		_screen.connect("services_requested", _open_services)
 	add_child(_screen)
+
+
+## Dari kartu Rating Kurir: "Perbaiki Rating" membuka tab Layanan di Garasi Gaya.
+func _open_services() -> void:
+	_screen.call("close_screen")
+	_screen = null
+	_open_screen(GarasiGaya)
+	(_screen as GarasiGaya).open_services()
 
 
 func _make_dot() -> Panel:

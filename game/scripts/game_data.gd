@@ -19,8 +19,13 @@ const UPGRADES := {
 var money := 0
 var level := 1
 var level_progress := 0          # pesanan sukses di level ini
-var total_deliveries := 0        # termasuk yang gagal (untuk rating)
+var total_deliveries := 0        # total antar sepanjang masa, termasuk yang gagal
 var total_stars := 0
+
+## Rating gaya Play Store: jumlah ulasan per bintang (indeks 1-5) & 5 ulasan terakhir.
+var star_counts: Array[int] = [0, 0, 0, 0, 0, 0]
+var recent_reviews := []         # {stars, name, text}, terbaru di depan
+var reset_count := 0              # sudah berapa kali Paket Mulai Bersih dipakai
 var upgrades := {"speed": 0, "brake": 0, "bag": 0}
 
 ## Pengaturan: volume musik & efek (0-1), sensitivitas setir (0,5-1,5), getar.
@@ -55,10 +60,80 @@ func _ready() -> void:
 	ensure_daily()
 
 
+func review_count() -> int:
+	var n := 0
+	for s in range(1, 6):
+		n += star_counts[s]
+	return n
+
+
+## Rata-rata semua ulasan (0 kalau belum ada).
 func rating() -> float:
-	if total_deliveries == 0:
+	var n := review_count()
+	if n == 0:
 		return 0.0
-	return float(total_stars) / float(total_deliveries)
+	var sum := 0
+	for s in range(1, 6):
+		sum += s * star_counts[s]
+	return float(sum) / float(n)
+
+
+## Teks rating siap tampil: "4,4" atau "Belum ada rating".
+func rating_text() -> String:
+	return "Belum ada rating" if review_count() == 0 else Reviews.fmt(rating())
+
+
+func courier_title() -> String:
+	return Reviews.title_for(rating(), review_count())
+
+
+## Catat 1 ulasan pelanggan.
+func add_review(stars: int, customer: String) -> void:
+	stars = clampi(stars, 1, 5)
+	star_counts[stars] += 1
+	recent_reviews.push_front({"stars": stars, "name": customer, "text": Reviews.comment(stars)})
+	while recent_reviews.size() > Reviews.RECENT_MAX:
+		recent_reviews.pop_back()
+
+
+# --- Layanan (item sekali pakai) ---------------------------------------------------
+
+func service_price(id: String) -> int:
+	if id == "kupon_maaf":
+		return Reviews.KUPON_PRICE
+	return mini(Reviews.RESET_BASE_PRICE + Reviews.RESET_STEP * reset_count, Reviews.RESET_MAX_PRICE)
+
+
+func service_usable(id: String) -> bool:
+	if id == "kupon_maaf":
+		for s in range(1, 5):
+			if star_counts[s] > 0:
+				return true
+		return false
+	return review_count() > 0
+
+
+## Beli & langsung pakai item Layanan. Mengembalikan true kalau berhasil.
+func use_service(id: String) -> bool:
+	if not Reviews.SERVICES.has(id) or not service_usable(id):
+		return false
+	var price := service_price(id)
+	if money < price:
+		return false
+	money -= price
+	if id == "kupon_maaf":
+		for s in range(1, 5):
+			if star_counts[s] > 0:
+				star_counts[s] -= 1
+				break
+	else:
+		star_counts = [0, 0, 0, 0, 0, 0]
+		recent_reviews.clear()
+		reset_count += 1
+	quest_event("buy")
+	save_game()
+	changed.emit()
+	return true
 
 
 func bag_capacity() -> int:
@@ -87,10 +162,11 @@ func buy_upgrade(key: String) -> bool:
 
 
 ## Catat pesanan sukses. Mengembalikan true kalau naik level.
-func add_delivery(stars: int, earned: int) -> bool:
+func add_delivery(stars: int, earned: int, customer := "Pelanggan") -> bool:
 	money += earned
 	total_deliveries += 1
 	total_stars += stars
+	add_review(stars, customer)
 	level_progress += 1
 	var leveled := false
 	if level < MAX_LEVEL and level_progress >= DELIVERIES_PER_LEVEL:
@@ -104,9 +180,10 @@ func add_delivery(stars: int, earned: int) -> bool:
 
 
 ## Pesanan gagal dihitung 1 bintang di rating.
-func record_failure() -> void:
+func record_failure(customer := "Pelanggan") -> void:
 	total_deliveries += 1
 	total_stars += 1
+	add_review(1, customer)
 	quest_reset("no_late")
 	save_game()
 	changed.emit()
@@ -329,12 +406,15 @@ func has_unclaimed() -> bool:
 
 func save_game() -> void:
 	var data := {
-		"version": 2,
+		"version": 3,
 		"money": money,
 		"level": level,
 		"level_progress": level_progress,
 		"total_deliveries": total_deliveries,
 		"total_stars": total_stars,
+		"star_counts": star_counts,
+		"recent_reviews": recent_reviews,
+		"reset_count": reset_count,
 		"upgrades": upgrades,
 		"settings": settings,
 		"owned": owned,
@@ -367,6 +447,19 @@ func load_game() -> void:
 	level_progress = int(d.get("level_progress", 0))
 	total_deliveries = int(d.get("total_deliveries", 0))
 	total_stars = int(d.get("total_stars", 0))
+	star_counts = [0, 0, 0, 0, 0, 0]
+	if d.has("star_counts"):
+		var sc: Array = d["star_counts"]
+		for s in range(1, mini(6, sc.size())):
+			star_counts[s] = maxi(0, int(sc[s]))
+	elif total_deliveries > 0:
+		_migrate_star_counts()
+	recent_reviews = []
+	for r in d.get("recent_reviews", []):
+		if typeof(r) == TYPE_DICTIONARY:
+			recent_reviews.append({"stars": clampi(int(r.get("stars", 1)), 1, 5),
+				"name": String(r.get("name", "")), "text": String(r.get("text", ""))})
+	reset_count = int(d.get("reset_count", 0))
 	var up: Dictionary = d.get("upgrades", {})
 	for key in upgrades.keys():
 		upgrades[key] = clampi(int(up.get(key, 0)), 0, int(UPGRADES[key]["max"]))
@@ -416,6 +509,17 @@ func load_game() -> void:
 	changed.emit()
 
 
+## Save lama hanya punya total bintang: bagi ke 2 bintang terdekat supaya rata-ratanya sama persis.
+func _migrate_star_counts() -> void:
+	var n := total_deliveries
+	var total := clampi(total_stars, n, n * 5)
+	var low := mini(total / n, 5)
+	var high_count := total - low * n
+	star_counts[low] += n - high_count
+	if high_count > 0:
+		star_counts[low + 1] += high_count
+
+
 func set_setting(key: String, value: Variant) -> void:
 	settings[key] = value
 	save_game()
@@ -428,6 +532,9 @@ func reset_progress() -> void:
 	level_progress = 0
 	total_deliveries = 0
 	total_stars = 0
+	star_counts = [0, 0, 0, 0, 0, 0]
+	recent_reviews = []
+	reset_count = 0
 	upgrades = {"speed": 0, "brake": 0, "bag": 0}
 	_reset_cosmetics()
 	quest_date = ""

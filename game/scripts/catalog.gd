@@ -35,6 +35,7 @@ const TABS := [
 	{"name": "Spion", "slots": ["spion"]},
 	{"name": "Tas", "slots": ["tas"]},
 	{"name": "Aksesoris", "slots": ["kaca", "knalpot", "lampu"]},
+	{"name": "Layanan", "slots": [], "services": true},   # item sekali pakai, lihat Reviews.SERVICES
 ]
 
 ## Material di model .glb yang warnanya diganti oleh item slot tertentu.

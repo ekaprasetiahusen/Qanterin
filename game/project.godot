@@ -15,8 +15,8 @@ config/description="Pesanan panas, antar secepat kilat!"
 config/version="0.1.0"
 run/main_scene="res://scenes/menu.tscn"
 config/quit_on_go_back=false
-config/icon="res://icon.svg"
 config/features=PackedStringArray("4.7", "Mobile")
+config/icon="res://icon.svg"
 
 [autoload]
 

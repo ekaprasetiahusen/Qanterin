@@ -69,6 +69,7 @@ func _process(_delta: float) -> void:
 			_check(not main.orders.has(order), "pesanan selesai diantar")
 			_check(game_data.money > 0, "dapat uang Rp %d" % game_data.money)
 			_check(FileAccess.file_exists("user://save.json"), "progres tersimpan")
+			_check(game_data.review_count() == 1 and game_data.recent_reviews[0]["name"] == order.dropoff.title, "ulasan pelanggan tercatat")
 		110:
 			_shot("02_antar")
 			game_data.money = 100000
@@ -88,6 +89,7 @@ func _process(_delta: float) -> void:
 			o.time_left = 0.01
 		125:
 			_check(game_data.total_deliveries == 2, "pesanan telat tercatat gagal")
+			_check(game_data.star_counts[1] == 1 and game_data.review_count() == 2, "pesanan telat = ulasan 1 bintang")
 			main.hud.back_pressed()
 			_check(get_tree().paused, "tombol Back membuka pause")
 		130:
@@ -109,6 +111,7 @@ func _process(_delta: float) -> void:
 			_test_shop()
 			_test_quests()
 			_test_pass()
+			_test_rating()
 			menu._refresh()
 		160:
 			_shot("06_menu")
@@ -127,6 +130,18 @@ func _process(_delta: float) -> void:
 			_shot("09_quest_pass")
 			menu._screen.close_screen()
 		205:
+			menu._open_screen(RatingCard)
+		215:
+			_shot("10_rating")
+			menu._open_services()
+			_check(menu._screen is GarasiGaya and Reviews.SERVICES.has(menu._screen._selected), "Perbaiki Rating membuka tab Layanan")
+		225:
+			_shot("11_layanan")
+			menu._screen._confirm_service()
+		230:
+			_shot("12_konfirmasi_reset")
+			menu._screen.close_screen()
+		235:
 			game_data.reset_progress()
 			print("AUTOTEST DONE, gagal: ", fails)
 			get_tree().quit(fails)
@@ -233,3 +248,43 @@ func _test_pass() -> void:
 	_check(2 in gd.pass_claimed_free and 1 in gd.pass_claimed_premium, "klaim Pass tersimpan")
 	gd.add_delivery(5, 1000)
 	_check(gd.pass_xp == 2650, "5 bintang = +50 XP Pass")
+
+func _test_rating() -> void:
+	var gd := game_data
+	gd.star_counts.assign([0, 8, 5, 12, 40, 120])
+	_check(gd.review_count() == 185 and Reviews.fmt(gd.rating()) == "4,4", "rating rata-rata 814/185 = 4,4 (%s)" % Reviews.fmt(gd.rating()))
+	_check(gd.courier_title() == "Kurir Terpercaya", "gelar sesuai rating")
+	gd.star_counts.assign([0, 0, 0, 0, 3, 2])
+	_check(gd.courier_title() == "", "gelar butuh minimal 20 ulasan")
+	gd.star_counts.assign([0, 0, 0, 0, 0, 0])
+	_check(gd.rating_text() == "Belum ada rating", "tanpa ulasan = Belum ada rating")
+	var keep_total: int = gd.total_deliveries
+	gd.total_deliveries = 3
+	gd.total_stars = 11
+	gd._migrate_star_counts()
+	_check(gd.review_count() == 3 and is_equal_approx(gd.rating(), 11.0 / 3.0), "save lama: rating tetap sama setelah dipindah")
+	gd.total_deliveries = keep_total
+	for i in 7:
+		gd.add_review(5, "Rumah Bu Ani")
+	_check(gd.recent_reviews.size() == Reviews.RECENT_MAX, "ulasan terbaru maksimal 5")
+	gd.star_counts.assign([0, 8, 5, 12, 40, 120])
+	gd.money = 300000
+	_check(gd.use_service("kupon_maaf") and gd.star_counts[1] == 7 and gd.money == 285000, "Kupon Maaf hapus 1 ulasan terburuk")
+	var total_before: int = gd.total_deliveries
+	_check(gd.service_price("mulai_bersih") == 100000, "harga Paket Mulai Bersih Rp 100.000")
+	_check(gd.use_service("mulai_bersih") and gd.review_count() == 0 and gd.money == 185000, "Paket Mulai Bersih reset rating")
+	_check(gd.total_deliveries == total_before and gd.level >= 1, "total antar tidak ikut direset")
+	_check(gd.service_price("mulai_bersih") == 150000, "harga reset naik Rp 50.000")
+	_check(not gd.use_service("mulai_bersih") and not gd.use_service("kupon_maaf"), "layanan mati kalau belum ada ulasan")
+	gd.reset_count = 10
+	_check(gd.service_price("mulai_bersih") == 300000, "harga reset maksimal Rp 300.000")
+	gd.reset_count = 1
+	gd.save_game()
+	gd.load_game()
+	_check(gd.reset_count == 1 and gd.review_count() == 0, "data rating tersimpan")
+	# Data contoh untuk screenshot kartu rating.
+	gd.star_counts.assign([0, 3, 2, 6, 18, 41])
+	for r in [[4, "Kos Melati"], [2, "Rumah Om Joni"], [5, "Rumah Pak Budi"], [5, "Apartemen Cempaka"], [5, "Rumah Bu Ani"]]:
+		gd.add_review(r[0], r[1])
+	gd.star_counts.assign([0, 3, 3, 6, 19, 44])
+	gd.save_game()
