@@ -10,6 +10,7 @@ class_name Catalog
 ##      - price  : harga uang game. 0 = item awal (langsung dimiliki).
 ##      - model  : nama file di assets/models tanpa .glb ("" = tanpa model).
 ##      - color  : warna hex untuk bagian yang bisa dicat (opsional).
+##      - wheel / wheel_r : khusus motor, model roda & jari-jarinya (roda berputar di game).
 ##      - reward : "pass" atau "streak" kalau item tidak dijual, tapi hadiah (opsional).
 ##   3. Kalau item hadiah Pass, daftarkan juga di Quests.PASS_FREE / PASS_PREMIUM.
 
@@ -49,9 +50,9 @@ const PAINT := {
 
 const ITEMS := {
 	# Motor (ganti model)
-	"motor_matic": {"slot": "motor", "name": "Matic Qanterin", "price": 0, "model": "motor_matic"},
-	"motor_bebek": {"slot": "motor", "name": "Bebek Klasik", "price": 150000, "model": "motor_bebek"},
-	"motor_listrik": {"slot": "motor", "name": "Listrik Neon", "price": 0, "model": "motor_listrik", "reward": "pass"},
+	"motor_matic": {"slot": "motor", "name": "Matic Qanterin", "price": 0, "model": "motor_matic", "wheel": "roda_standar", "wheel_r": 0.3},
+	"motor_bebek": {"slot": "motor", "name": "Bebek Klasik", "price": 150000, "model": "motor_bebek", "wheel": "roda_bebek", "wheel_r": 0.32},
+	"motor_listrik": {"slot": "motor", "name": "Listrik Neon", "price": 0, "model": "motor_listrik", "wheel": "roda_listrik", "wheel_r": 0.3, "reward": "pass"},
 	# Warna motor
 	"warna_krem": {"slot": "warna", "name": "Krem", "price": 0, "color": "f4efe6"},
 	"warna_merah": {"slot": "warna", "name": "Merah", "price": 20000, "color": "e0392b"},
@@ -94,10 +95,6 @@ const ITEMS := {
 	"knalpot_emas": {"slot": "knalpot", "name": "Knalpot Emas", "price": 0, "model": "knalpot_racing", "color": "e8b923", "reward": "pass"},
 	"lampu_sorot": {"slot": "lampu", "name": "Lampu Sorot Ganda", "price": 25000, "model": "lampu_sorot"},
 }
-
-## Model yang selalu dipasang, apa pun itemnya.
-const BASE_MODELS := ["kurir"]
-
 
 static func item(id: String) -> Dictionary:
 	return ITEMS.get(id, {})

@@ -47,6 +47,14 @@ docs/      Dokumen desain dan aset toko Play Store
 - NPC kota: `game/scripts/traffic.gd` (jumlah & jenis), `npc_vehicle.gd` (lajur kiri, belok di perempatan, berhenti kalau ada yang di depan), `npc_walker.gd` (trotoar & menyeberang).
 - Profil Kurir: `game/scripts/profile_screen.gd`; lencana di `game/scripts/badges.gd` (tambah lencana = tambah satu baris).
 
+## Animasi & efek ("bikin hidup")
+
+- Motor dirakit dari bagian terpisah (RiderVisual): roda (oda_*.glb, diatur lewat wheel/wheel_r di item motor) berputar, badan mengayun (suspensi), kurir condong, kepala menoleh saat belok.
+- Warga dirakit dari warga_badan + warga_kaki + warga_lengan, kaki & tangan berayun saat jalan.
+- Kamera: sudut pandang melebar saat ngebut, miring saat belok, guncang saat tabrakan, garis kecepatan di HUD (SpeedLines).
+- Partikel ringan (CPUParticles): asap knalpot, debu, uap makanan, percikan tabrakan (MotorFx), konfeti bintang 5 di HUD.
+- Kota: kabut tipis, tonemap filmic + warna hangat, lampu jalan, pagar rumah, pot tanaman, papan menu warung (MultiMesh, sedikit draw call).
+- UI: layar memudar masuk, panel muncul membal, semua tombol membal saat ditekan (otomatis lewat UiTheme), uang di HUD berhitung naik.
 ## Aturan repo
 
 - File besar (.blend, .glb, tekstur, audio) disimpan dengan Git LFS.

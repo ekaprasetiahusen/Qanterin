@@ -1,12 +1,29 @@
 extends Node3D
 class_name RiderVisual
-## Merakit motor + kurir dari item yang dipakai (lihat Catalog).
-## Dipakai di dalam game, di menu utama, dan di pratinjau Garasi Gaya.
+## Merakit motor + kurir dari item yang dipakai (lihat Catalog), lalu menganimasikannya:
+## roda berputar, suspensi mengayun, kurir condong saat ngebut/ngerem, kepala menoleh saat belok.
+## Dipakai di dalam game, di menu utama, di pratinjau Garasi Gaya, dan untuk motor warga.
+
+## Titik-titik penting (koordinat Godot, motor menghadap -Z).
+const WHEEL_Z := 0.65
+const SEAT := Vector3(0, 0.95, 0.3)       # poros badan kurir (jok)
+const NECK := Vector3(0, 1.62, 0.17)      # poros kepala kurir (leher)
+const RIDER_MODELS := ["kurir"]           # badan kurir (tanpa kepala)
 
 var equipped := {}
 
-## Material yang sudah dicat disimpan & dipakai ulang (hemat memori, tidak dibuat ulang tiap ganti item).
+## Material yang sudah dicat disimpan & dipakai ulang (hemat memori).
 static var _painted := {}
+
+var body: Node3D          # motor + aksesoris + kurir (ikut suspensi)
+var rider: Node3D         # badan kurir (condong)
+var head: Node3D          # kepala + helm/topi (menoleh)
+var wheels: Array[Node3D] = []
+var _wheel_r := 0.3
+var _t := 0.0
+var _pitch := 0.0
+var _lean_fwd := 0.0
+var _last_speed := 0.0
 
 
 func _init(p_equipped: Dictionary = {}) -> void:
@@ -19,6 +36,7 @@ func apply(p_equipped: Dictionary) -> void:
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
+	wheels.clear()
 
 	var colors := {}
 	for slot: String in equipped:
@@ -26,22 +44,87 @@ func apply(p_equipped: Dictionary) -> void:
 		if info.has("color"):
 			colors[slot] = Color(String(info["color"]))
 
-	var models: Array[String] = []
-	models.append_array(Catalog.BASE_MODELS)
+	body = Node3D.new()
+	body.name = "Body"
+	add_child(body)
+	rider = Node3D.new()
+	rider.name = "Rider"
+	rider.position = SEAT
+	body.add_child(rider)
+	head = Node3D.new()
+	head.name = "Head"
+	head.position = NECK - SEAT
+	rider.add_child(head)
+
+	for model in RIDER_MODELS:
+		_add(model, rider, -SEAT, colors)
+	_add("kurir_kepala", head, -NECK, colors)
+
+	var motor_info := Catalog.item(String(equipped.get("motor", "")))
+	_wheel_r = float(motor_info.get("wheel_r", 0.3))
+	for z in [-WHEEL_Z, WHEEL_Z]:
+		var pivot := Node3D.new()
+		pivot.position = Vector3(0, _wheel_r, z)
+		add_child(pivot)
+		_add(String(motor_info.get("wheel", "roda_standar")), pivot, Vector3.ZERO, colors)
+		wheels.append(pivot)
+
 	for slot: String in equipped:
 		var info := Catalog.item(String(equipped[slot]))
 		var model := String(info.get("model", ""))
-		if model != "":
-			models.append(model)
-
-	for model in models:
-		var path := "res://assets/models/%s.glb" % model
-		if not ResourceLoader.exists(path):
-			push_warning("Model tidak ada: " + path)
+		if model == "":
 			continue
-		var node: Node = (load(path) as PackedScene).instantiate()
-		add_child(node)
-		_paint(node, colors)
+		if slot == "kepala":
+			_add(model, head, -NECK, colors)
+		else:
+			_add(model, body, Vector3.ZERO, colors)
+
+
+## Jumlah bagian model yang terpasang (untuk uji otomatis).
+func model_count() -> int:
+	return find_children("*", "MeshInstance3D", true, false).size()
+
+
+func _add(model: String, parent: Node3D, offset: Vector3, colors: Dictionary) -> void:
+	var path := "res://assets/models/%s.glb" % model
+	if not ResourceLoader.exists(path):
+		push_warning("Model tidak ada: " + path)
+		return
+	var node: Node3D = (load(path) as PackedScene).instantiate()
+	node.position = offset
+	parent.add_child(node)
+	_paint(node, colors)
+
+
+## Gerakkan bagian-bagian motor. speed m/s (negatif = mundur), steer -1..1.
+func animate(delta: float, speed: float, steer: float, max_speed := 18.0) -> void:
+	if body == null:
+		return
+	_t += delta
+	var ratio := clampf(absf(speed) / max_speed, 0.0, 1.0)
+	var accel := (speed - _last_speed) / maxf(delta, 0.001)
+	_last_speed = speed
+	for w in wheels:
+		w.rotation.x -= speed / _wheel_r * delta
+	# Suspensi: hidung naik saat gas, turun saat rem, plus getaran jalan.
+	_pitch = lerpf(_pitch, clampf(accel * 0.006, -0.08, 0.06), 6.0 * delta)
+	body.rotation.x = _pitch
+	body.position.y = sin(_t * 17.0) * 0.012 * ratio + absf(sin(_t * 5.3)) * 0.01 * ratio
+	# Kurir condong ke depan saat ngebut, ke belakang saat rem mendadak.
+	_lean_fwd = lerpf(_lean_fwd, -0.1 * ratio - clampf(accel * 0.004, -0.08, 0.08), 5.0 * delta)
+	rider.rotation.x = _lean_fwd
+	# Kepala menoleh ke arah belokan.
+	head.rotation.y = lerpf(head.rotation.y, -steer * 0.45, 6.0 * delta)
+
+
+## Gerakan santai saat diam (menu & garasi): kepala melihat-lihat, napas.
+func idle(delta: float) -> void:
+	if body == null:
+		return
+	_t += delta
+	head.rotation.y = sin(_t * 0.7) * 0.35
+	rider.rotation.x = sin(_t * 1.8) * 0.015
+	body.position.y = 0.0
 
 
 ## Ganti warna permukaan yang materialnya terdaftar di Catalog.PAINT.

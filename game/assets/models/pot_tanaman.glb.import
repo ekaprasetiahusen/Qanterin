@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://b6ie6mdn2jpct"
-path="res://.godot/imported/warga.glb-14525ecb23329c389c077f799800646d.scn"
+uid="uid://di4bpbd03dps7"
+path="res://.godot/imported/pot_tanaman.glb-35918611023a0e0f024775e65fe13d17.scn"
 
 [deps]
 
-source_file="res://assets/models/warga.glb"
-dest_files=["res://.godot/imported/warga.glb-14525ecb23329c389c077f799800646d.scn"]
+source_file="res://assets/models/pot_tanaman.glb"
+dest_files=["res://.godot/imported/pot_tanaman.glb-35918611023a0e0f024775e65fe13d17.scn"]
 
 [params]
 

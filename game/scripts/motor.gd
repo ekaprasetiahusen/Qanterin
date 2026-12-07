@@ -21,7 +21,9 @@ var brake_pressed := false
 var speed := 0.0
 var impact_damage := 0.0             # 0 = makanan aman, 1 = hancur
 var _crash_cooldown := 0.0
-var _body_visual: Node3D
+var _body_visual: RiderVisual
+var fx: MotorFx
+var steer_now := 0.0                  # belokan saat ini (untuk kamera)
 
 
 func _ready() -> void:
@@ -69,6 +71,10 @@ func _physics_process(delta: float) -> void:
 	if _body_visual:
 		var lean := -steer * 0.25 * clampf(absf(speed) / max_speed, 0.0, 1.0)
 		_body_visual.rotation.z = lerpf(_body_visual.rotation.z, lean, 8.0 * delta)
+		_body_visual.animate(delta, speed, steer, max_speed)
+	steer_now = steer
+	if fx:
+		fx.update(speed, max_speed, brake and speed > 0.5)
 
 
 func _check_crash(delta: float) -> void:
@@ -81,6 +87,8 @@ func _check_crash(delta: float) -> void:
 			var strength := absf(speed) / max_speed
 			impact_damage = clampf(impact_damage + strength * 0.25, 0.0, 1.0)
 			crashed.emit(strength)
+			if fx:
+				fx.crash(strength)
 			_crash_cooldown = 0.6
 		speed *= 0.3
 		break
@@ -98,3 +106,5 @@ func _build_visual() -> void:
 	# Item yang dipakai di Garasi Gaya ikut tampil di jalan.
 	_body_visual = RiderVisual.new(GameData.equipped)
 	add_child(_body_visual)
+	fx = MotorFx.new()
+	add_child(fx)

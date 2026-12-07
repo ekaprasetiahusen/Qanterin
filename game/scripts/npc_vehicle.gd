@@ -7,6 +7,7 @@ const LOOK_AHEAD := 7.5
 const HALF_WIDTH := 1.6
 
 var traffic: Traffic
+var rider_visual: RiderVisual   # hanya motor warga
 var max_speed := 7.0
 var speed := 0.0
 var _from: Vector2i
@@ -46,6 +47,8 @@ func _physics_process(delta: float) -> void:
 	var desired := 0.0 if _blocked(forward) else max_speed
 	speed = move_toward(speed, desired, (14.0 if desired < speed else 4.0) * delta)
 
+	if rider_visual:
+		rider_visual.animate(delta, speed, 0.0, max_speed)
 	var move_dir := to_target.normalized()
 	global_position += move_dir * minf(speed * delta, to_target.length())
 	if speed > 0.1:

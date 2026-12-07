@@ -66,6 +66,20 @@ func _process(_delta: float) -> void:
 			_check(moved_v > 0, "kendaraan warga bergerak (%d)" % moved_v)
 			_check(moved_w > 0, "pejalan kaki bergerak (%d)" % moved_w)
 			_check(game_data.stats["distance"] > 0.1, "jarak tempuh tercatat (%.1f m)" % game_data.stats["distance"])
+			# Bikin hidup: animasi, kamera, partikel, suasana kota.
+			var rv: RiderVisual = motor._body_visual
+			_check(rv.wheels.size() == 2 and absf(rv.wheels[0].rotation.x) > 0.01, "roda motor berputar")
+			_check(absf(rv.rider.rotation.x) > 0.001, "kurir condong saat ngebut")
+			var swinging := 0
+			for w in main.traffic.walkers:
+				if w.legs.size() == 2 and absf(w.legs[0].rotation.x) > 0.01:
+					swinging += 1
+			_check(swinging > 0, "kaki warga melangkah (%d)" % swinging)
+			_check(main.camera.fov > 70.5, "sudut kamera melebar saat ngebut (%.1f)" % main.camera.fov)
+			_check(motor.fx.exhaust.emitting, "asap knalpot keluar")
+			var env: Environment = (main.find_children("*", "WorldEnvironment", false, false)[0] as WorldEnvironment).environment
+			_check(env.fog_enabled and env.tonemap_mode == Environment.TONE_MAPPER_FILMIC, "kabut & warna hangat aktif")
+			_check(main._props.has("tiang_lampu") and main._props.has("pagar") and main._props.has("papan_menu") and main._props.has("pot_tanaman"), "lampu jalan, pagar, papan menu, pot tanaman ada")
 			main.orders.clear()
 			order = main.spawn_order(main.warungs[0], main.rumahs[0])
 		65:
@@ -81,6 +95,7 @@ func _process(_delta: float) -> void:
 			motor.global_position = order.dropoff.pos() + Vector3(0, 0.3, 0)
 		105:
 			_check(main.hud.controls.action_text == "ANTAR", "tombol ANTAR muncul")
+			_check(motor.fx.steam.emitting, "uap makanan keluar dari tas")
 			main._on_action()
 			_check(not main.orders.has(order), "pesanan selesai diantar")
 			_check(game_data.money > 0, "dapat uang Rp %d" % game_data.money)
@@ -90,6 +105,9 @@ func _process(_delta: float) -> void:
 			_check(game_data.favorite("warungs") == order.pickup.title, "warung favorit tercatat")
 			_check(main.hud._burst.visible, "ikon bintang hasil antar muncul")
 			_check(main.hud._rating_stars.value > 0.0, "ikon bintang rating di HUD")
+			_check(main.hud._shown_money < game_data.money, "uang berhitung naik di HUD")
+			main.hud.show_stars(5)
+			_check(main.hud.confetti.emitting, "konfeti bintang 5")
 		110:
 			_shot("02_antar")
 			game_data.money = 100000
@@ -134,6 +152,7 @@ func _process(_delta: float) -> void:
 		150:
 			motor.gas_pressed = false
 			_check(game_data.stats["crashes"] > crashes_before, "nabrak kendaraan warga = tabrakan")
+			_check(motor.fx.sparks.emitting, "percikan saat tabrakan")
 			_shot("05b_lalulintas")
 		160:
 			remove_child(main)
@@ -206,7 +225,7 @@ func _test_shop() -> void:
 	gd.equip("lampu_sorot")
 	gd.equip("motor_bebek")
 	var rv := RiderVisual.new(gd.equipped)
-	_check(rv.get_child_count() == 8, "motor dirakit dari 8 model (%d)" % rv.get_child_count())
+	_check(rv.wheels.size() == 2 and rv.head.get_child_count() == 2 and rv.model_count() >= 9, "motor dirakit dari roda, badan, kepala & item (%d model)" % rv.model_count())
 	_check(_has_color(rv, Color("e0392b")) and _has_color(rv, Color("2f6fd6")), "warna motor & jaket terpasang")
 	rv.free()
 	gd.money = 0

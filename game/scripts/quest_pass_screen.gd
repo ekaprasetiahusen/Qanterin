@@ -17,6 +17,7 @@ var _scroll: ScrollContainer
 func _ready() -> void:
 	GameData.ensure_daily()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiKit.animate_in(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := ColorRect.new()
 	bg.color = UiTheme.NAVY

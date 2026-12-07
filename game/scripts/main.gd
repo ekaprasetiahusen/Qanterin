@@ -41,12 +41,16 @@ var _play_time := 0.0
 var _materials := {}
 var _rng := RandomNumberGenerator.new()
 var _zone_to_place := {}
+var _shake := 0.0          # guncangan kamera setelah tabrakan
+var _cam_roll := 0.0
+var _props := {}           # nama model -> daftar Transform3D (digambar dengan MultiMesh)
 
 
 func _ready() -> void:
 	_rng.seed = 2026
 	_build_environment()
 	_build_city()
+	_build_props()
 	_rng.randomize() # kota selalu sama, pesanan selalu acak
 
 	motor = Motor.new()
@@ -84,6 +88,7 @@ func _process(delta: float) -> void:
 		GameData.quest_event("play", 10)
 	_update_targets()
 	_refresh_action()
+	motor.fx.carrying = _carried_count() > 0
 	hud.update_orders(orders)
 	hud.set_bag(_carried_count(), GameData.bag_capacity())
 	Sound.set_engine(not get_tree().paused, absf(motor.speed) / motor.max_speed)
@@ -246,6 +251,7 @@ func _rating_change(before: float, had_reviews: bool) -> String:
 
 func _on_crashed(strength: float) -> void:
 	Sound.play("tabrak", randf_range(0.9, 1.1))
+	_shake = clampf(0.35 + strength, 0.0, 1.0)
 	GameData.quest_reset("clean")
 	GameData.record_crash()
 	if GameData.settings["vibrate"]:
@@ -333,10 +339,26 @@ func _on_zone_exited(body: Node3D, zone: Area3D) -> void:
 func _update_camera(delta: float) -> void:
 	if motor == null:
 		return
+	var ratio := clampf(absf(motor.speed) / motor.max_speed, 0.0, 1.0)
 	var back := motor.global_transform.basis.z
-	var desired := motor.global_position + back * 7.5 + Vector3.UP * 4.5
+	# Makin ngebut: kamera sedikit menjauh & merendah, sudut pandang melebar.
+	var desired := motor.global_position + back * (7.5 + 1.2 * ratio) + Vector3.UP * (4.5 - 0.5 * ratio)
 	camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-5.0 * delta))
 	camera.look_at(motor.global_position + Vector3.UP * 1.2)
+	camera.fov = lerpf(camera.fov, 70.0 + 14.0 * ratio, 1.0 - exp(-3.0 * delta))
+	# Miring sedikit mengikuti belokan.
+	_cam_roll = lerpf(_cam_roll, -motor.steer_now * 0.05 * ratio, 1.0 - exp(-4.0 * delta))
+	camera.rotate_object_local(Vector3.BACK, _cam_roll)
+	# Guncangan setelah tabrakan, mereda sendiri.
+	if _shake > 0.0:
+		_shake = maxf(_shake - delta * 2.5, 0.0)
+		camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.3
+		camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.3
+	else:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+	if hud:
+		hud.set_speed(ratio)
 
 
 # ---------------------------------------------------------------- pembangun dunia
@@ -352,12 +374,24 @@ func _build_environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.8
+	# Warna lebih hangat & hidup + kabut tipis di kejauhan (menyamarkan ujung kota).
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.1
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.18
+	env.adjustment_contrast = 1.05
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.86, 0.9, 0.98)
+	env.fog_density = 0.007
+	env.fog_sky_affect = 0.25
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -35, 0)
+	sun.light_color = Color(1.0, 0.93, 0.8)
+	sun.light_energy = 1.15
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 60.0
 	add_child(sun)
@@ -465,6 +499,7 @@ func _build_place(block: Vector2, is_warung: bool, title: String, faces_south: b
 	add_child(inst)
 	var collider := Vector3(10, 4, 9.4) if is_warung else Vector3(9.4, 5, 8.4)
 	_collider(center + Vector3(0, collider.y / 2.0, 0), collider)
+	_decorate_place(inst.transform, is_warung)
 
 	var place := Place.new()
 	place.title = title
@@ -511,6 +546,57 @@ func _build_place(block: Vector2, is_warung: bool, title: String, faces_south: b
 	place.disc = mi
 	place.set_active(false)
 	return place
+
+
+## Hiasan di sekitar warung/rumah (koordinat lokal bangunan, depan = -Z).
+func _decorate_place(xf: Transform3D, is_warung: bool) -> void:
+	if is_warung:
+		_add_prop("papan_menu", xf * Transform3D(Basis(Vector3.UP, 0.25), Vector3(-3.6, 0, -5.9)))
+		_add_prop("pot_tanaman", xf * Transform3D(Basis(), Vector3(4.4, 0, -5.4)))
+		return
+	for side: float in [-1.0, 1.0]:
+		_add_prop("pot_tanaman", xf * Transform3D(Basis(), Vector3(1.7 * side, 0, -5.0)))
+		# Pagar di sisi kiri/kanan halaman (ruas 2 m diputar searah Z).
+		for k in 6:
+			_add_prop("pagar", xf * Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(8.4 * side, 0, -4.0 + k * 2.0)))
+		var side_pos := xf * Vector3(8.4 * side, 0.5, 1.0)
+		_collider(side_pos, (xf.basis * Vector3(0.2, 1.0, 12.0)).abs())
+	for k in 8:
+		_add_prop("pagar", xf * Transform3D(Basis(), Vector3(-7.0 + k * 2.0, 0, 7.4)))
+	_collider(xf * Vector3(0, 0.5, 7.4), (xf.basis * Vector3(16.0, 1.0, 0.2)).abs())
+
+
+## Lampu jalan di sepanjang trotoar, lengan lampu menjorok ke jalan.
+func _build_street_lamps() -> void:
+	for i in range(-2, 3):
+		var c := i * BLOCK
+		for mid in BLOCK_COORDS:
+			for side: float in [-1.0, 1.0]:
+				var along: float = float(mid) + 7.5 * side
+				var off: float = 4.4 * side
+				# Jalan arah utara-selatan (x tetap): lampu di x = c ± 4,4.
+				var rot_ns := PI if side > 0 else 0.0
+				_add_prop("tiang_lampu", Transform3D(Basis(Vector3.UP, rot_ns), Vector3(c + off, 0, along)))
+				_collider(Vector3(c + off, 2.0, along), Vector3(0.3, 4.0, 0.3))
+				# Jalan arah barat-timur (z tetap): lampu di z = c ± 4,4.
+				var rot_ew := PI / 2.0 if side > 0 else -PI / 2.0
+				_add_prop("tiang_lampu", Transform3D(Basis(Vector3.UP, rot_ew), Vector3(along, 0, c + off)))
+				_collider(Vector3(along, 2.0, c + off), Vector3(0.3, 4.0, 0.3))
+
+
+func _add_prop(model: String, xf: Transform3D) -> void:
+	if not _props.has(model):
+		var fresh: Array[Transform3D] = []
+		_props[model] = fresh
+	(_props[model] as Array[Transform3D]).append(xf)
+
+
+## Semua hiasan kota digambar sekaligus per jenis (sedikit draw call, ramah HP).
+func _build_props() -> void:
+	_build_street_lamps()
+	for model: String in _props:
+		var list: Array[Transform3D] = _props[model]
+		_multimesh(_mesh_from("res://assets/models/%s.glb" % model), list, model == "tiang_lampu")
 
 
 func _build_arrow() -> Node3D:

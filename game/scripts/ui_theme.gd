@@ -12,6 +12,26 @@ const NAVY := Color("1d2235")
 const CREAM := Color("fff3d6")
 
 
+func _ready() -> void:
+	# Semua tombol di game otomatis "membal" saat ditekan.
+	get_tree().node_added.connect(_on_node_added)
+
+
+func _on_node_added(node: Node) -> void:
+	if node is BaseButton and not node.has_meta("no_bounce"):
+		var b := node as BaseButton
+		b.button_down.connect(_bounce.bind(b, 0.92, 0.08))
+		b.button_up.connect(_bounce.bind(b, 1.0, 0.25))
+
+
+func _bounce(b: BaseButton, to: float, time: float) -> void:
+	if not is_instance_valid(b) or not b.is_inside_tree():
+		return
+	b.pivot_offset = b.size / 2.0
+	var tw := b.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_trans(Tween.TRANS_BACK if to >= 1.0 else Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(b, "scale", Vector2(to, to), time)
+
 static func _box(bg: Color, radius := 18, border := 0, border_color := Color.TRANSPARENT, margin := 14.0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg

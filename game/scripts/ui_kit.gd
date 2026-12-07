@@ -45,10 +45,42 @@ static func overlay(parent: Node) -> Array:
 	root.visibility_changed.connect(func() -> void: dim.visible = root.visible)
 	var panel := PanelContainer.new()
 	root.add_child(panel)
+	pop_in(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 16)
 	panel.add_child(box)
 	return [root, box]
+
+
+## Layar penuh muncul: memudar masuk sambil naik sedikit.
+static func animate_in(c: Control) -> void:
+	c.modulate.a = 0.0
+	var tw := c.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(c, "modulate:a", 1.0, 0.25)
+	tw.parallel().tween_property(c, "position:y", c.position.y, 0.3).from(c.position.y + 36.0)
+
+
+## Panel kecil muncul: membesar dengan sedikit pantulan.
+static func pop_in(c: Control) -> void:
+	c.modulate.a = 0.0
+	c.resized.connect(func() -> void: c.pivot_offset = c.size / 2.0)
+	var tw := c.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(c, "modulate:a", 1.0, 0.18)
+	tw.parallel().tween_property(c, "scale", Vector2.ONE, 0.3).from(Vector2(0.85, 0.85))
+
+
+## Tirai hitam memudar saat layar baru dibuka (game / menu).
+static func fade_in_screen(parent: Node) -> void:
+	var curtain := ColorRect.new()
+	curtain.color = Color(0.07, 0.08, 0.12)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(curtain)
+	var tw := curtain.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_property(curtain, "color:a", 0.0, 0.45).set_delay(0.05)
+	tw.tween_callback(curtain.queue_free)
 
 
 static func how_to_play_text() -> String:

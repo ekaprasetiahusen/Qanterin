@@ -61,3 +61,4 @@ func set_equipped(equipped: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_pivot.rotation.y += delta * spin_speed
+	rider.idle(delta)

@@ -99,7 +99,9 @@ func _spawn_vehicle(type: Dictionary) -> void:
 		var v := NpcVehicle.new()
 		v.traffic = self
 		v.max_speed = float(type["speed"]) * _rng.randf_range(0.85, 1.1)
-		v.add_child(_vehicle_visual(String(type["kind"])))
+		var visual := _vehicle_visual(String(type["kind"]))
+		v.add_child(visual)
+		v.rider_visual = visual as RiderVisual
 		_add_shape(v, type["size"])
 		add_child(v)
 		v.start(a, b, pos)
@@ -114,9 +116,22 @@ func _spawn_walker(with_cart: bool) -> void:
 	w.corner = _rng.randi() % 4
 	w.direction = 1 if _rng.randf() < 0.5 else -1
 	w.speed = _rng.randf_range(1.1, 1.6) * (0.7 if with_cart else 1.0)
-	var person := _instance("warga", {"Q_baju": SHIRT_COLORS[_rng.randi() % SHIRT_COLORS.size()]})
+	# Warga dirakit dari badan + 2 kaki + 2 lengan supaya bisa melangkah & mengayun tangan.
+	var paint := {"Q_baju": SHIRT_COLORS[_rng.randi() % SHIRT_COLORS.size()]}
+	var person := Node3D.new()
+	person.add_child(_instance("warga_badan", paint))
+	for side: float in [-1.0, 1.0]:
+		var leg := _instance("warga_kaki", paint)
+		leg.position = Vector3(0.1 * side, 0.82, 0)
+		person.add_child(leg)
+		w.legs.append(leg)
+		var arm := _instance("warga_lengan", paint)
+		arm.position = Vector3(0.27 * side, 1.42, 0)
+		person.add_child(arm)
+		w.arms.append(arm)
 	w.add_child(person)
 	w.body_visual = person
+	w.carrying = with_cart
 	if with_cart:
 		var cart := _instance("gerobak", {"Q_baju": SHIRT_COLORS[_rng.randi() % SHIRT_COLORS.size()]})
 		cart.position = Vector3(0, 0, -1.25)
@@ -134,13 +149,21 @@ func _vehicle_visual(kind: String) -> Node3D:
 	var color: String = CAR_COLORS[_rng.randi() % CAR_COLORS.size()]
 	if kind != "motor":
 		return _instance(kind, {"Q_cat_mobil": color})
-	# Motor warga: motor + pengendara berhelm, warna acak.
-	var root := Node3D.new()
-	var paint := {"Q_cat_bodi": color, "Q_jaket": SHIRT_COLORS[_rng.randi() % SHIRT_COLORS.size()],
-		"Q_cat_helm": CAR_COLORS[_rng.randi() % CAR_COLORS.size()]}
-	for model in ["motor_bebek" if _rng.randf() < 0.5 else "motor_matic", "kurir", "helm_standar"]:
-		root.add_child(_instance(model, paint))
-	return root
+	# Motor warga: dirakit dari item katalog acak (tanpa tas antar), roda ikut berputar.
+	var eq := {
+		"motor": "motor_bebek" if _rng.randf() < 0.5 else "motor_matic",
+		"warna": _pick(["warna_merah", "warna_biru", "warna_hijau", "warna_hitam", "warna_krem", "warna_pink"]),
+		"kepala": _pick(["helm_putih", "helm_kuning", "helm_fullface", "helm_retro"]),
+		"jaket": _pick(["jaket_merah", "jaket_biru", "jaket_hijau", "jaket_hitam"]),
+		"spion": _pick(["spion_bulat", "spion_kotak"]),
+	}
+	var rv := RiderVisual.new(eq)
+	_prepare(rv, {})
+	return rv
+
+
+func _pick(list: Array) -> String:
+	return list[_rng.randi() % list.size()]
 
 
 ## Muat model .glb, warnai material tertentu, matikan bayangan & batasi jarak gambar.

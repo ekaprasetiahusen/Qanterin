@@ -58,6 +58,8 @@ PALET = {
     "cat_mobil": "e0392b",
     "rambut": "2a1a10",
     "lampu_rem": "d62828",
+    "lampu_jalan": "fff2b0",
+    "papan_tulis": "2f4a3a",
 }
 
 _materials = {}
@@ -77,7 +79,7 @@ def mat(name):
     bsdf = m.node_tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
     bsdf.inputs["Roughness"].default_value = 0.85
-    if name == "neon":
+    if name in ("neon", "lampu_jalan"):
         bsdf.inputs["Emission Color"].default_value = (*rgb, 1.0)
         bsdf.inputs["Emission Strength"].default_value = 2.0
     m.diffuse_color = (*rgb, 1.0)
@@ -148,10 +150,32 @@ def new_collection(name):
 # Jadi semua aksesoris cocok di semua motor.
 # Material bernama "cat_*" dan "jaket" bisa diganti warnanya oleh game (skin).
 
-def _roda(c, radius=0.3, velg="abu"):
-    for i, y in enumerate((-0.65, 0.65)):
-        cylinder(c, f"roda_{i}", radius, 0.16, (0, y, radius), "hitam", rot=(0, 90, 0), verts=14)
-        cylinder(c, f"velg_{i}", radius * 0.5, 0.18, (0, y, radius), velg, rot=(0, 90, 0), verts=10)
+# Roda dibuat terpisah (satu roda, pusat di titik asal) supaya bisa berputar di game.
+# Game memasangnya di (0, radius, +-0.65).
+
+def _roda_satu(c, radius, velg):
+    cylinder(c, "ban", radius, 0.16, (0, 0, 0), "hitam", rot=(0, 90, 0), verts=14)
+    cylinder(c, "velg", radius * 0.5, 0.18, (0, 0, 0), velg, rot=(0, 90, 0), verts=10)
+    for i in range(3):  # jari-jari, supaya putarannya kelihatan
+        box(c, f"jari_{i}", (0.17, radius * 1.7, 0.04), (0, 0, 0), velg, rot=(i * 60, 0, 0))
+
+
+def buat_roda_standar():
+    c = new_collection("roda_standar")
+    _roda_satu(c, 0.3, "abu")
+    return c
+
+
+def buat_roda_bebek():
+    c = new_collection("roda_bebek")
+    _roda_satu(c, 0.32, "krem")
+    return c
+
+
+def buat_roda_listrik():
+    c = new_collection("roda_listrik")
+    _roda_satu(c, 0.3, "neon")
+    return c
 
 
 def _setang(c):
@@ -161,7 +185,6 @@ def _setang(c):
 
 def buat_motor_matic():
     c = new_collection("motor_matic")
-    _roda(c)
     box(c, "dek", (0.42, 0.9, 0.12), (0, 0.0, 0.42), "cat_bodi")
     box(c, "bodi_belakang", (0.46, 0.75, 0.38), (0, -0.38, 0.66), "cat_bodi")
     box(c, "list_aksen", (0.48, 0.77, 0.08), (0, -0.38, 0.55), "oranye")
@@ -176,7 +199,6 @@ def buat_motor_matic():
 
 def buat_motor_bebek():
     c = new_collection("motor_bebek")
-    _roda(c, 0.32, velg="krem")
     box(c, "rangka", (0.12, 1.1, 0.1), (0, 0.0, 0.55), "abu_gelap", rot=(8, 0, 0))
     box(c, "tangki", (0.4, 0.55, 0.36), (0, -0.2, 0.7), "cat_bodi")
     box(c, "tameng_kaki", (0.36, 0.1, 0.45), (0, 0.35, 0.62), "cat_bodi", rot=(-10, 0, 0))
@@ -193,9 +215,7 @@ def buat_motor_bebek():
 
 def buat_motor_listrik():
     c = new_collection("motor_listrik")
-    for i, y in enumerate((-0.65, 0.65)):
-        cylinder(c, f"roda_{i}", 0.3, 0.16, (0, y, 0.3), "hitam", rot=(0, 90, 0), verts=16)
-        cylinder(c, f"velg_neon_{i}", 0.2, 0.17, (0, y, 0.3), "neon", rot=(0, 90, 0), verts=16)
+
     box(c, "bodi", (0.42, 1.25, 0.28), (0, -0.05, 0.6), "cat_bodi", rot=(4, 0, 0))
     box(c, "baterai", (0.3, 0.45, 0.22), (0, -0.05, 0.42), "abu_gelap")
     box(c, "garis_neon", (0.44, 1.2, 0.04), (0, -0.05, 0.48), "neon")
@@ -219,6 +239,12 @@ def buat_kurir():
     box(c, "badan", (0.42, 0.26, 0.55), (0, -0.2, 1.3), "jaket")
     box(c, "rompi_garis", (0.43, 0.27, 0.07), (0, -0.2, 1.35), "krem")
     box(c, "leher", (0.12, 0.12, 0.08), (0, -0.17, 1.6), "kulit")
+    return c
+
+
+def buat_kurir_kepala():
+    """Kepala kurir terpisah supaya bisa menoleh (poros di leher 0, -0.17, 1.62)."""
+    c = new_collection("kurir_kepala")
     ico(c, "kepala", 0.15, (0, -0.15, 1.74), "kulit")
     return c
 
@@ -336,20 +362,30 @@ def buat_lampu_sorot():
 # --- Warga & kendaraan kota (NPC) ---------------------------------------------
 # Material "baju" dan "cat_mobil" diwarnai acak oleh game supaya kota terlihat ramai.
 
-def buat_warga():
-    """Warga berdiri, tinggi +-1,7 m, menghadap depan (+Y)."""
-    c = new_collection("warga")
-    for side, x in (("k", -0.1), ("n", 0.1)):
-        box(c, f"kaki_{side}", (0.14, 0.16, 0.8), (x, 0, 0.42), "biru_celana")
-        box(c, f"sepatu_{side}", (0.15, 0.24, 0.08), (x, 0.04, 0.04), "hitam")
-        box(c, f"lengan_{side}", (0.11, 0.12, 0.6), (x * 2.7, 0, 1.12), "baju")
-        box(c, f"tangan_{side}", (0.1, 0.1, 0.1), (x * 2.7, 0, 0.78), "kulit")
+def buat_warga_badan():
+    """Badan + kepala warga (tinggi +-1,7 m). Kaki & lengan terpisah supaya bisa melangkah."""
+    c = new_collection("warga_badan")
     box(c, "badan", (0.42, 0.24, 0.62), (0, 0, 1.13), "baju")
     box(c, "leher", (0.12, 0.12, 0.08), (0, 0, 1.48), "kulit")
     ico(c, "kepala", 0.15, (0, 0, 1.64), "kulit")
     ico(c, "rambut", 0.155, (0, -0.03, 1.69), "rambut", scale=(1, 1, 0.75))
     return c
 
+
+def buat_warga_kaki():
+    """Satu kaki, pangkal paha di titik asal (game memasang di pinggul, z 0.82)."""
+    c = new_collection("warga_kaki")
+    box(c, "kaki", (0.14, 0.16, 0.8), (0, 0, -0.4), "biru_celana")
+    box(c, "sepatu", (0.15, 0.24, 0.08), (0, 0.04, -0.78), "hitam")
+    return c
+
+
+def buat_warga_lengan():
+    """Satu lengan, bahu di titik asal (game memasang di bahu, z 1.42)."""
+    c = new_collection("warga_lengan")
+    box(c, "lengan", (0.11, 0.12, 0.6), (0, 0, -0.3), "baju")
+    box(c, "tangan", (0.1, 0.1, 0.1), (0, 0, -0.64), "kulit")
+    return c
 
 def buat_gerobak():
     """Gerobak dagang yang didorong warga dari belakang (pegangan di -Y)."""
@@ -402,6 +438,46 @@ def buat_angkot():
         box(c, f"lampu_{side}", (0.3, 0.06, 0.15), (x, 2.11, 0.75), "kuning")
         box(c, f"lampu_rem_{side}", (0.25, 0.06, 0.2), (x, -2.11, 0.8), "lampu_rem")
     box(c, "bumper_depan", (1.72, 0.12, 0.2), (0, 2.13, 0.45), "abu_gelap")
+    return c
+
+
+# --- Perabot kota -------------------------------------------------------------
+
+def buat_tiang_lampu():
+    """Lampu jalan 4,5 m, kepala lampu menjorok ke arah +X (ke jalan)."""
+    c = new_collection("tiang_lampu")
+    cylinder(c, "dasar", 0.18, 0.3, (0, 0, 0.15), "abu_gelap", verts=8)
+    cylinder(c, "tiang", 0.08, 4.4, (0, 0, 2.3), "abu_gelap", verts=8)
+    box(c, "lengan", (1.2, 0.08, 0.08), (0.55, 0, 4.4), "abu_gelap")
+    box(c, "kap", (0.5, 0.3, 0.12), (1.05, 0, 4.36), "abu_gelap")
+    box(c, "lampu", (0.42, 0.24, 0.06), (1.05, 0, 4.28), "lampu_jalan")
+    return c
+
+
+def buat_pot_tanaman():
+    c = new_collection("pot_tanaman")
+    cylinder(c, "pot", 0.28, 0.45, (0, 0, 0.22), "genteng", verts=8)
+    ico(c, "daun", 0.38, (0, 0, 0.7), "daun_muda", scale=(1, 1, 0.85))
+    return c
+
+
+def buat_pagar():
+    """Satu ruas pagar 2 m searah sumbu X."""
+    c = new_collection("pagar")
+    for i, x in enumerate((-1.0, 0.0, 1.0)):
+        box(c, f"tiang_{i}", (0.1, 0.1, 1.0), (x, 0, 0.5), "krem")
+    for i, z in enumerate((0.35, 0.8)):
+        box(c, f"palang_{i}", (2.0, 0.05, 0.08), (0, 0, z), "krem")
+    return c
+
+
+def buat_papan_menu():
+    """Papan menu berdiri (A-frame) di depan warung."""
+    c = new_collection("papan_menu")
+    box(c, "papan_depan", (0.7, 0.05, 1.0), (0, 0.18, 0.55), "kayu_gelap", rot=(-12, 0, 0))
+    box(c, "papan_belakang", (0.7, 0.05, 1.0), (0, -0.18, 0.55), "kayu_gelap", rot=(12, 0, 0))
+    box(c, "tulisan", (0.55, 0.06, 0.6), (0, 0.2, 0.6), "papan_tulis", rot=(-12, 0, 0))
+    box(c, "judul", (0.55, 0.065, 0.12), (0, 0.22, 0.85), "oranye", rot=(-12, 0, 0))
     return c
 
 
@@ -498,12 +574,14 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     os.makedirs(OUT_DIR, exist_ok=True)
     builders = [
-        buat_motor_matic, buat_motor_bebek, buat_motor_listrik, buat_kurir,
+        buat_motor_matic, buat_motor_bebek, buat_motor_listrik,
+        buat_roda_standar, buat_roda_bebek, buat_roda_listrik, buat_kurir, buat_kurir_kepala,
         buat_helm_standar, buat_helm_retro, buat_helm_fullface, buat_topi,
         buat_spion_bulat, buat_spion_kotak, buat_spion_tanduk,
         buat_tas_kotak, buat_tas_termos,
         buat_kaca_bening, buat_kaca_tinggi, buat_knalpot_racing, buat_lampu_sorot,
-        buat_warga, buat_gerobak, buat_mobil, buat_angkot,
+        buat_warga_badan, buat_warga_kaki, buat_warga_lengan, buat_gerobak, buat_mobil, buat_angkot,
+        buat_tiang_lampu, buat_pot_tanaman, buat_pagar, buat_papan_menu,
         buat_warung, buat_rumah, buat_jalan, buat_pohon,
     ]
     for i, build in enumerate(builders):

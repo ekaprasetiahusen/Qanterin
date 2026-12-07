@@ -31,12 +31,20 @@ var _rating_label: Label
 var _burst: HBoxContainer
 var _burst_tween: Tween
 var _orders_key := ""
+var speed_lines: SpeedLines
+var confetti: CPUParticles2D
+var _shown_money := 0.0     # uang yang tampil, berhitung naik ke GameData.money
+var _money_pop: Tween
 
 
 func setup(p_motor: Motor, main: Node) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	motor = p_motor
 	GameData.quest_completed.connect(_on_quest_completed)
+	_shown_money = GameData.money
+
+	speed_lines = SpeedLines.new()
+	add_child(speed_lines)
 
 	controls = TouchControls.new()
 	controls.motor = motor
@@ -107,9 +115,13 @@ func setup(p_motor: Motor, main: Node) -> void:
 	_pause_btn.pressed.connect(open_pause)
 	add_child(_pause_btn)
 
+	confetti = _make_confetti()
+	add_child(confetti)
+
 	_build_garage()
 	GameData.changed.connect(_refresh_stats)
 	_refresh_stats()
+	UiKit.fade_in_screen(self)
 
 
 func set_action(enabled: bool, text: String) -> void:
@@ -171,6 +183,12 @@ func show_stars(count: int) -> void:
 	_burst_tween.tween_interval(2.2)
 	_burst_tween.tween_property(_burst, "modulate:a", 0.0, 0.5)
 	_burst_tween.tween_callback(func() -> void: _burst.visible = false)
+	if count == 5:
+		var w := get_viewport().get_visible_rect().size.x
+		confetti.position = Vector2(w * 0.5, -10.0)
+		confetti.emission_rect_extents = Vector2(w * 0.45, 4.0)
+		confetti.restart()
+		confetti.emitting = true
 
 func show_toast(text: String, duration := 2.5) -> void:
 	_toast.text = text
@@ -292,9 +310,20 @@ func close_garage() -> void:
 	get_tree().paused = false
 
 
-func _process(_delta: float) -> void:
+func set_speed(ratio: float) -> void:
+	if speed_lines:
+		speed_lines.set_intensity(ratio)
+
+
+func _process(delta: float) -> void:
 	if controls == null:
 		return
+	# Uang berhitung naik (atau turun) pelan-pelan supaya terasa.
+	var target := float(GameData.money)
+	if _shown_money != target:
+		var step := maxf(absf(target - _shown_money) * 5.0, 800.0) * delta
+		_shown_money = move_toward(_shown_money, target, step)
+		_update_stats_text()
 	var m := controls.margins()
 	var w := get_viewport().get_visible_rect().size.x
 	_orders_label.position = Vector2(m.x, m.y)
@@ -310,14 +339,65 @@ func _process(_delta: float) -> void:
 
 
 func _refresh_stats() -> void:
-	_stats_label.text = "Rp %s\nLevel %d  (%d/%d)\nTas %d/%d" % [
-		rupiah(GameData.money), GameData.level, GameData.level_progress,
-		GameData.DELIVERIES_PER_LEVEL, _bag.x, _bag.y]
+	if GameData.money > roundi(_shown_money) and _stats_label.is_inside_tree():
+		_pop_money()
+	_update_stats_text()
 	var count := GameData.review_count()
 	_rating_stars.value = GameData.rating()
 	_rating_label.text = "-" if count == 0 else "%s (%d)" % [Reviews.fmt(GameData.rating()), count]
 	if _garage_root and _garage_root.visible:
 		_refresh_garage()
+
+
+func _update_stats_text() -> void:
+	_stats_label.text = "Rp %s\nLevel %d  (%d/%d)\nTas %d/%d" % [
+		rupiah(roundi(_shown_money)), GameData.level, GameData.level_progress,
+		GameData.DELIVERIES_PER_LEVEL, _bag.x, _bag.y]
+
+
+## Angka uang berkedip emas & membesar sebentar saat bertambah.
+func _pop_money() -> void:
+	if _money_pop:
+		_money_pop.kill()
+	_stats_label.pivot_offset = Vector2(_stats_label.size.x, 0)
+	_money_pop = create_tween()
+	_money_pop.tween_property(_stats_label, "scale", Vector2(1.15, 1.15), 0.12)
+	_money_pop.parallel().tween_property(_stats_label, "modulate", Color(1.0, 0.85, 0.2), 0.12)
+	_money_pop.tween_property(_stats_label, "scale", Vector2.ONE, 0.5)
+	_money_pop.parallel().tween_property(_stats_label, "modulate", Color.WHITE, 0.8)
+
+
+## Konfeti saat bintang 5 (CPUParticles2D, ringan untuk HP).
+func _make_confetti() -> CPUParticles2D:
+	var p := CPUParticles2D.new()
+	p.emitting = false
+	p.one_shot = true
+	p.amount = 90
+	p.lifetime = 2.6
+	p.explosiveness = 0.85
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(500, 4)
+	p.direction = Vector2(0, 1)
+	p.spread = 25.0
+	p.initial_velocity_min = 120.0
+	p.initial_velocity_max = 320.0
+	p.gravity = Vector2(0, 260)
+	p.angular_velocity_min = -360.0
+	p.angular_velocity_max = 360.0
+	p.angle_min = 0.0
+	p.angle_max = 360.0
+	p.scale_amount_min = 6.0
+	p.scale_amount_max = 11.0
+	var colors := Gradient.new()
+	colors.offsets = PackedFloat32Array([0.0, 0.25, 0.5, 0.75, 1.0])
+	colors.colors = PackedColorArray([Color("ff7a1a"), Color("ffd21f"), Color("3aa856"), Color("2f6fd6"), Color("ff7fb4")])
+	colors.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	p.color_initial_ramp = colors
+	var fade := Gradient.new()
+	fade.offsets = PackedFloat32Array([0.0, 0.8, 1.0])
+	fade.colors = PackedColorArray([Color.WHITE, Color.WHITE, Color(1, 1, 1, 0)])
+	p.color_ramp = fade
+	return p
 
 
 ## Isi tas (pesanan dibawa / kapasitas), dipanggil main tiap frame.

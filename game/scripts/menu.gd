@@ -12,6 +12,7 @@ var _screen: Control
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiKit.fade_in_screen.call_deferred(self)
 	_build_background()
 
 	var margin := MarginContainer.new()

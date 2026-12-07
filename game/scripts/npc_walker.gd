@@ -8,6 +8,9 @@ const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)
 
 var traffic: Traffic
 var body_visual: Node3D
+var legs: Array[Node3D] = []   # [kiri, kanan], poros di pinggul
+var arms: Array[Node3D] = []   # [kiri, kanan], poros di bahu
+var carrying := false          # dorong gerobak: tangan ke depan
 var block := Vector2.ZERO
 var corner := 0
 var direction := 1
@@ -85,14 +88,24 @@ func _try_cross() -> bool:
 	return true
 
 
-## Langkah kecil: badan naik-turun & sedikit bergoyang.
+## Melangkah: kaki bergantian maju-mundur, tangan berayun berlawanan, badan naik-turun.
 func _animate(delta: float, walking: bool) -> void:
 	if body_visual == null:
 		return
+	var swing := 0.0
 	if walking:
-		_phase += delta * speed * 6.0
-		body_visual.position.y = absf(sin(_phase)) * 0.06
-		body_visual.rotation.z = sin(_phase) * 0.05
+		_phase += delta * speed * 4.0
+		swing = sin(_phase)
+		body_visual.position.y = absf(cos(_phase)) * 0.04
+		body_visual.rotation.z = swing * 0.03
 	else:
 		body_visual.position.y = lerpf(body_visual.position.y, 0.0, 10.0 * delta)
 		body_visual.rotation.z = lerpf(body_visual.rotation.z, 0.0, 10.0 * delta)
+	var k := clampf(10.0 * delta, 0.0, 1.0)
+	for i in legs.size():
+		var s := 1.0 if i == 0 else -1.0
+		legs[i].rotation.x = lerpf(legs[i].rotation.x, swing * 0.5 * s, k)
+	for i in arms.size():
+		var s := -1.0 if i == 0 else 1.0
+		var want := 1.1 if carrying else swing * 0.45 * s
+		arms[i].rotation.x = lerpf(arms[i].rotation.x, want, k)
