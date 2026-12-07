@@ -14,6 +14,8 @@ var equipped := {}
 
 ## Material yang sudah dicat disimpan & dipakai ulang (hemat memori).
 static var _painted := {}
+## Garis tepi kartun, dipakai bersama semua karakter.
+static var outline: ShaderMaterial
 
 var body: Node3D          # motor + aksesoris + kurir (ikut suspensi)
 var rider: Node3D         # badan kurir (condong)
@@ -94,6 +96,7 @@ func _add(model: String, parent: Node3D, offset: Vector3, colors: Dictionary) ->
 	node.position = offset
 	parent.add_child(node)
 	_paint(node, colors)
+	add_outline(node)
 
 
 ## Gerakkan bagian-bagian motor. speed m/s (negatif = mundur), steer -1..1.
@@ -125,6 +128,17 @@ func idle(delta: float) -> void:
 	head.rotation.y = sin(_t * 0.7) * 0.35
 	rider.rotation.x = sin(_t * 1.8) * 0.015
 	body.position.y = 0.0
+
+
+## Pasang garis tepi kartun ke semua mesh di dalam node.
+static func add_outline(node: Node) -> void:
+	if outline == null:
+		outline = ShaderMaterial.new()
+		outline.shader = load("res://assets/shaders/garis_tepi.gdshader")
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_overlay = outline
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_overlay = outline
 
 
 ## Ganti warna permukaan yang materialnya terdaftar di Catalog.PAINT.

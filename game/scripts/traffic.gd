@@ -10,6 +10,8 @@ const LANE := 2.0           # jarak lajur dari garis tengah jalan
 const STOP_LINE := 6.0      # titik keluar/masuk perempatan
 const SIDEWALK := 10.0      # jarak trotoar dari pusat blok
 const VIEW_RANGE := 70.0    # NPC lebih jauh dari ini tidak digambar (hemat HP)
+const HIP_Y := 0.62         # pinggul warga chibi (lihat blender/buat_aset.py)
+const SHOULDER_Y := 1.15    # bahu warga chibi
 
 ## Batas NPC per pengaturan "traffic": 0 = Sepi, 1 = Normal, 2 = Ramai.
 const MAX_VEHICLES := [4, 7, 10]
@@ -132,13 +134,14 @@ func _spawn_walker(with_cart: bool) -> void:
 	person.add_child(_instance("warga_badan", paint))
 	for side: float in [-1.0, 1.0]:
 		var leg := _instance("warga_kaki", paint)
-		leg.position = Vector3(0.1 * side, 0.82, 0)
+		leg.position = Vector3(0.1 * side, HIP_Y, 0)
 		person.add_child(leg)
 		w.legs.append(leg)
 		var arm := _instance("warga_lengan", paint)
-		arm.position = Vector3(0.27 * side, 1.42, 0)
+		arm.position = Vector3(0.26 * side, SHOULDER_Y, 0)
 		person.add_child(arm)
 		w.arms.append(arm)
+	RiderVisual.add_outline(person)
 	w.add_child(person)
 	w.body_visual = person
 	w.carrying = with_cart

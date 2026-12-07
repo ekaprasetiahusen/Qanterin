@@ -99,8 +99,11 @@ func _animate(delta: float, walking: bool) -> void:
 		body_visual.position.y = absf(cos(_phase)) * 0.04
 		body_visual.rotation.z = swing * 0.03
 	else:
-		body_visual.position.y = lerpf(body_visual.position.y, 0.0, 10.0 * delta)
-		body_visual.rotation.z = lerpf(body_visual.rotation.z, 0.0, 10.0 * delta)
+		# Diam: bernapas pelan & sedikit bergoyang, tidak mematung.
+		_phase += delta * 1.6
+		body_visual.position.y = lerpf(body_visual.position.y, sin(_phase) * 0.01, 10.0 * delta)
+		body_visual.rotation.z = lerpf(body_visual.rotation.z, sin(_phase * 0.5) * 0.03, 10.0 * delta)
+		swing = sin(_phase) * 0.06
 	var k := clampf(10.0 * delta, 0.0, 1.0)
 	for i in legs.size():
 		var s := 1.0 if i == 0 else -1.0

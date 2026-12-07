@@ -16,8 +16,9 @@ Titik origin setiap aset ada di tanah (z = 0), di tengah aset.
 import math
 import os
 
+import bmesh
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(REPO, "game", "assets", "models")
@@ -60,6 +61,9 @@ PALET = {
     "lampu_rem": "d62828",
     "lampu_jalan": "fff2b0",
     "papan_tulis": "2f4a3a",
+    "pipi": "ff9a8a",
+    "mulut": "7a2e2e",
+    "putih": "ffffff",
 }
 
 _materials = {}
@@ -88,6 +92,31 @@ def mat(name):
 
 
 # ------------------------------------------------------------------ bantuan bentuk
+# Gaya "membulat": setiap aset punya tingkat tumpul sudut (lihat GAYA di main()).
+# w = lebar bevel maksimum (m), seg = jumlah segmen bevel (0 = kotak tajam).
+STYLE = {"w": 0.0, "seg": 0}
+
+
+def _smooth(o, sharp_deg=40.0):
+    """Permukaan halus, tapi sudut yang tajam (> sharp_deg) tetap tegas."""
+    for p in o.data.polygons:
+        p.use_smooth = True
+    o.data.set_sharp_from_angle(angle=math.radians(sharp_deg))
+
+
+def _bevel(o, size):
+    """Tumpulkan sudut kotak sesuai STYLE, langsung diterapkan ke mesh."""
+    if STYLE["seg"] <= 0 or STYLE["w"] <= 0.0:
+        return
+    width = min(STYLE["w"], min(size) * 0.3)
+    mod = o.modifiers.new("tumpul", "BEVEL")
+    mod.width = width
+    mod.segments = STYLE["seg"]
+    mod.limit_method = "NONE"
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    _smooth(o, 40.0 if STYLE["seg"] >= 3 else 50.0)
+
 
 def _finish(obj, name, material, coll):
     obj.name = name
@@ -103,6 +132,7 @@ def box(coll, name, size, loc, material, rot=(0, 0, 0)):
     bpy.ops.mesh.primitive_cube_add(size=1.0)
     o = bpy.context.active_object
     o.data.transform(Matrix.Diagonal((size[0], size[1], size[2], 1.0)))
+    _bevel(o, size)
     o.location = loc
     o.rotation_euler = [math.radians(a) for a in rot]
     return _finish(o, name, material, coll)
@@ -111,17 +141,85 @@ def box(coll, name, size, loc, material, rot=(0, 0, 0)):
 def cylinder(coll, name, radius, depth, loc, material, rot=(0, 0, 0), verts=12):
     bpy.ops.mesh.primitive_cylinder_add(vertices=verts, radius=radius, depth=depth)
     o = bpy.context.active_object
+    if STYLE["seg"] > 0:
+        _smooth(o, 50.0)   # sisi tabung halus, tutupnya tetap tegas
     o.location = loc
     o.rotation_euler = [math.radians(a) for a in rot]
     return _finish(o, name, material, coll)
 
 
 def ico(coll, name, radius, loc, material, scale=(1, 1, 1)):
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=radius)
+    round_style = STYLE["seg"] > 0
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2 if round_style else 1, radius=radius)
     o = bpy.context.active_object
     o.data.transform(Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0)))
+    if round_style:
+        _smooth(o, 80.0)
     o.location = loc
     return _finish(o, name, material, coll)
+
+
+def sphere(coll, name, radius, loc, material, scale=(1, 1, 1), segments=14, rings=8):
+    """Bola halus (kepala, tangan, mata)."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=rings, radius=radius)
+    o = bpy.context.active_object
+    o.data.transform(Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0)))
+    _smooth(o, 80.0)
+    o.location = loc
+    return _finish(o, name, material, coll)
+
+
+def limb(coll, name, p1, p2, radius, material):
+    """Lengan/kaki berbentuk kapsul lonjong dari titik p1 ke p2."""
+    a, b = Vector(p1), Vector(p2)
+    axis = b - a
+    half = axis.length / 2.0 + radius * 0.6
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=10, ring_count=8, radius=1.0)
+    o = bpy.context.active_object
+    o.data.transform(Matrix.Diagonal((radius, radius, half, 1.0)))
+    _smooth(o, 80.0)
+    o.rotation_mode = "QUATERNION"
+    o.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(axis.normalized())
+    o.location = (a + b) / 2.0
+    return _finish(o, name, material, coll)
+
+
+def dome(coll, name, radius, center, material, scale=(1, 1, 1), keep=None):
+    """Cangkang helm/topi: bola yang bagian bawah/depannya dibuang (wajah tetap terlihat).
+    keep(x, y, z) -> True untuk titik (relatif pusat, sebelum skala) yang dipertahankan."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=radius)
+    o = bpy.context.active_object
+    if keep is not None:
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        drop = [v for v in bm.verts if not keep(v.co.x, v.co.y, v.co.z)]
+        bmesh.ops.delete(bm, geom=drop, context="VERTS")
+        bm.to_mesh(o.data)
+        bm.free()
+    o.data.transform(Matrix.Diagonal((scale[0], scale[1], scale[2], 1.0)))
+    _smooth(o, 80.0)
+    o.location = center
+    return _finish(o, name, material, coll)
+
+
+def wajah(coll, center, r, hair=True):
+    """Kepala bulat dengan wajah: mata berkilau, alis, pipi merona, mulut senyum kecil."""
+    cx, cy, cz = center
+    sphere(coll, "kepala", r, center, "kulit", segments=16, rings=10)
+    if hair:
+        sphere(coll, "rambut", r * 1.04, (cx, cy - r * 0.18, cz + r * 0.25), "rambut", scale=(1, 1, 0.85))
+    front = cy + r * 0.93
+    for side, s in (("k", -1), ("n", 1)):
+        sphere(coll, f"mata_{side}", r * 0.17, (cx + s * r * 0.36, front, cz + r * 0.02), "hitam",
+               scale=(0.85, 0.55, 1.1), segments=8, rings=6)
+        sphere(coll, f"kilau_{side}", r * 0.055, (cx + s * r * 0.36 + r * 0.06, front + r * 0.08, cz + r * 0.1),
+               "putih", segments=6, rings=4)
+        box(coll, f"alis_{side}", (r * 0.3, r * 0.08, r * 0.07), (cx + s * r * 0.38, front - r * 0.08, cz + r * 0.36),
+            "rambut", rot=(0, s * 10, 0))   # ujung luar sedikit turun = wajah ramah
+        sphere(coll, f"pipi_{side}", r * 0.15, (cx + s * r * 0.6, cy + r * 0.75, cz - r * 0.25), "pipi",
+               scale=(1, 0.4, 0.7), segments=8, rings=6)
+    sphere(coll, "mulut", r * 0.16, (cx, front - r * 0.04, cz - r * 0.36), "mulut",
+           scale=(1, 0.4, 0.45), segments=8, rings=6)
 
 
 def pyramid(coll, name, radius, depth, loc, material, scale=(1, 1, 1)):
@@ -228,57 +326,65 @@ def buat_motor_listrik():
 
 
 def buat_kurir():
-    """Kurir pose duduk tanpa helm (helm/topi adalah item terpisah)."""
+    """Kurir gaya chibi, pose duduk, kedua tangan memegang ujung setang (x +-0.36, y 0.6, z 1.33).
+    Helm/topi adalah item terpisah; kepala juga terpisah (kurir_kepala) supaya bisa menoleh."""
     c = new_collection("kurir")
-    for side, x in (("k", -0.12), ("n", 0.12)):
-        box(c, f"paha_{side}", (0.15, 0.42, 0.15), (x, -0.05, 0.98), "biru_celana")
-        box(c, f"betis_{side}", (0.14, 0.14, 0.42), (x * 1.2, 0.18, 0.72), "biru_celana")
-        box(c, f"sepatu_{side}", (0.15, 0.24, 0.1), (x * 1.2, 0.24, 0.5), "hitam")
-        box(c, f"lengan_{side}", (0.11, 0.74, 0.11), (x * 2.2, 0.22, 1.38), "jaket", rot=(-10, 0, 0))
-        box(c, f"tangan_{side}", (0.1, 0.1, 0.1), (x * 2.6, 0.58, 1.33), "kulit")
-    box(c, "badan", (0.42, 0.26, 0.55), (0, -0.2, 1.3), "jaket")
-    box(c, "rompi_garis", (0.43, 0.27, 0.07), (0, -0.2, 1.35), "krem")
-    box(c, "leher", (0.12, 0.12, 0.08), (0, -0.17, 1.6), "kulit")
+    for side, s in (("k", -1), ("n", 1)):
+        limb(c, f"paha_{side}", (s * 0.12, -0.24, 0.99), (s * 0.15, 0.13, 1.0), 0.085, "biru_celana")
+        limb(c, f"betis_{side}", (s * 0.15, 0.15, 0.98), (s * 0.17, 0.22, 0.61), 0.075, "biru_celana")
+        box(c, f"sepatu_{side}", (0.14, 0.25, 0.11), (s * 0.17, 0.27, 0.54), "hitam")
+        limb(c, f"lengan_atas_{side}", (s * 0.22, -0.17, 1.49), (s * 0.29, 0.13, 1.37), 0.07, "jaket")
+        limb(c, f"lengan_bawah_{side}", (s * 0.29, 0.13, 1.37), (s * 0.35, 0.52, 1.35), 0.06, "jaket")
+        sphere(c, f"tangan_{side}", 0.06, (s * 0.36, 0.59, 1.34), "kulit")
+    box(c, "badan", (0.42, 0.3, 0.48), (0, -0.2, 1.3), "jaket")
+    box(c, "rompi_garis", (0.43, 0.31, 0.07), (0, -0.2, 1.33), "krem")
+    box(c, "kerah", (0.3, 0.22, 0.06), (0, -0.18, 1.54), "jaket")
+    cylinder(c, "leher", 0.06, 0.1, (0, -0.17, 1.6), "kulit")
     return c
 
 
 def buat_kurir_kepala():
-    """Kepala kurir terpisah supaya bisa menoleh (poros di leher 0, -0.17, 1.62)."""
+    """Kepala chibi + wajah (poros di leher 0, -0.17, 1.62; pusat kepala 0, -0.16, 1.77)."""
     c = new_collection("kurir_kepala")
-    ico(c, "kepala", 0.15, (0, -0.15, 1.74), "kulit")
+    wajah(c, (0, -0.16, 1.77), 0.17)
     return c
 
 
 # --- Kepala (helm / topi). Pusat kepala di (0, -0.17, 1.76). ------------------
 
+# Semua helm terbuka di depan supaya wajah kurir tetap terlihat.
+
 def buat_helm_standar():
     c = new_collection("helm_standar")
-    ico(c, "cangkang", 0.19, (0, -0.17, 1.77), "cat_helm", scale=(1, 1.05, 0.9))
-    box(c, "visor", (0.26, 0.06, 0.12), (0, 0.0, 1.74), "visor")
+    dome(c, "cangkang", 0.205, (0, -0.17, 1.79), "cat_helm", scale=(1, 1.06, 1),
+         keep=lambda x, y, z: z > -0.07 and not (y > 0.1 and z < 0.06))
+    box(c, "visor", (0.27, 0.11, 0.03), (0, 0.03, 1.86), "visor", rot=(-12, 0, 0))
     return c
 
 
 def buat_helm_retro():
     c = new_collection("helm_retro")
-    ico(c, "cangkang", 0.18, (0, -0.18, 1.82), "cat_helm", scale=(1, 1.05, 0.7))
-    box(c, "tali_kacamata", (0.34, 0.3, 0.04), (0, -0.15, 1.8), "hitam")
+    dome(c, "cangkang", 0.195, (0, -0.18, 1.8), "cat_helm", scale=(1, 1.05, 0.92),
+         keep=lambda x, y, z: z > -0.02)
+    box(c, "tali_kacamata", (0.37, 0.33, 0.035), (0, -0.17, 1.86), "hitam")
     for side, x in (("k", -0.07), ("n", 0.07)):
-        cylinder(c, f"kacamata_{side}", 0.05, 0.05, (x, 0.0, 1.8), "kaca", rot=(90, 0, 0), verts=10)
+        cylinder(c, f"kacamata_{side}", 0.05, 0.05, (x, 0.02, 1.88), "kaca", rot=(80, 0, 0), verts=12)
     return c
 
 
 def buat_helm_fullface():
     c = new_collection("helm_fullface")
-    ico(c, "cangkang", 0.21, (0, -0.17, 1.76), "cat_helm", scale=(1, 1.1, 0.95))
-    box(c, "pelindung_dagu", (0.3, 0.12, 0.14), (0, 0.0, 1.64), "cat_helm")
-    box(c, "visor_lebar", (0.32, 0.06, 0.12), (0, 0.03, 1.77), "visor")
+    dome(c, "cangkang", 0.22, (0, -0.17, 1.77), "cat_helm", scale=(1, 1.08, 1),
+         keep=lambda x, y, z: z > -0.19 and not (y > 0.06 and -0.13 < z < 0.07))
+    box(c, "visor_atas", (0.3, 0.08, 0.06), (0, 0.06, 1.88), "visor", rot=(-20, 0, 0))
     return c
 
 
 def buat_topi():
     c = new_collection("topi")
-    cylinder(c, "kubah", 0.16, 0.12, (0, -0.16, 1.85), "cat_helm", verts=12)
-    box(c, "lidah", (0.26, 0.2, 0.03), (0, 0.0, 1.8), "cat_helm", rot=(-8, 0, 0))
+    dome(c, "kubah", 0.185, (0, -0.17, 1.8), "cat_helm", keep=lambda x, y, z: z > 0.0)
+    box(c, "lidah", (0.26, 0.2, 0.025), (0, 0.05, 1.81), "cat_helm", rot=(-8, 0, 0))
+    sphere(c, "kancing", 0.025, (0, -0.17, 1.985), "cat_helm", segments=8, rings=4)
     return c
 
 
@@ -363,28 +469,29 @@ def buat_lampu_sorot():
 # Material "baju" dan "cat_mobil" diwarnai acak oleh game supaya kota terlihat ramai.
 
 def buat_warga_badan():
-    """Badan + kepala warga (tinggi +-1,7 m). Kaki & lengan terpisah supaya bisa melangkah."""
+    """Warga gaya chibi (tinggi +-1,7 m, kepala besar). Kaki & lengan terpisah supaya bisa melangkah.
+    Pinggul di z 0.62 (x +-0.1), bahu di z 1.15 (x +-0.26)."""
     c = new_collection("warga_badan")
-    box(c, "badan", (0.42, 0.24, 0.62), (0, 0, 1.13), "baju")
-    box(c, "leher", (0.12, 0.12, 0.08), (0, 0, 1.48), "kulit")
-    ico(c, "kepala", 0.15, (0, 0, 1.64), "kulit")
-    ico(c, "rambut", 0.155, (0, -0.03, 1.69), "rambut", scale=(1, 1, 0.75))
+    box(c, "badan", (0.44, 0.3, 0.56), (0, 0, 0.93), "baju")
+    box(c, "celana_atas", (0.4, 0.28, 0.14), (0, 0, 0.67), "biru_celana")
+    cylinder(c, "leher", 0.06, 0.1, (0, 0, 1.25), "kulit")
+    wajah(c, (0, 0, 1.47), 0.21)
     return c
 
 
 def buat_warga_kaki():
-    """Satu kaki, pangkal paha di titik asal (game memasang di pinggul, z 0.82)."""
+    """Satu kaki, pangkal paha di titik asal (game memasang di pinggul, z 0.62)."""
     c = new_collection("warga_kaki")
-    box(c, "kaki", (0.14, 0.16, 0.8), (0, 0, -0.4), "biru_celana")
-    box(c, "sepatu", (0.15, 0.24, 0.08), (0, 0.04, -0.78), "hitam")
+    limb(c, "kaki", (0, 0, 0), (0, 0.01, -0.5), 0.085, "biru_celana")
+    box(c, "sepatu", (0.14, 0.24, 0.1), (0, 0.04, -0.565), "hitam")
     return c
 
 
 def buat_warga_lengan():
-    """Satu lengan, bahu di titik asal (game memasang di bahu, z 1.42)."""
+    """Satu lengan, bahu di titik asal (game memasang di bahu, z 1.15)."""
     c = new_collection("warga_lengan")
-    box(c, "lengan", (0.11, 0.12, 0.6), (0, 0, -0.3), "baju")
-    box(c, "tangan", (0.1, 0.1, 0.1), (0, 0, -0.64), "kulit")
+    limb(c, "lengan", (0, 0, 0), (0, 0, -0.38), 0.068, "baju")
+    sphere(c, "tangan", 0.062, (0, 0, -0.45), "kulit", segments=10, rings=6)
     return c
 
 def buat_gerobak():
@@ -584,7 +691,23 @@ def main():
         buat_tiang_lampu, buat_pot_tanaman, buat_pagar, buat_papan_menu,
         buat_warung, buat_rumah, buat_jalan, buat_pohon,
     ]
+    # Tingkat tumpul per aset: (lebar bevel m, segmen). Karakter paling bulat;
+    # perabot kecil yang dipasang ratusan kali tetap tajam supaya ringan.
+    gaya = {
+        "kurir": (0.04, 3), "kurir_kepala": (0.03, 3), "warga_badan": (0.05, 3),
+        "warga_kaki": (0.04, 3), "warga_lengan": (0.04, 3),
+        "helm_standar": (0.02, 3), "helm_retro": (0.02, 3), "helm_fullface": (0.02, 3), "topi": (0.01, 2),
+        "tas_kotak": (0.05, 3), "tas_termos": (0.03, 2),
+        "motor_matic": (0.04, 2), "motor_bebek": (0.04, 2), "motor_listrik": (0.04, 2),
+        "roda_standar": (0.02, 2), "roda_bebek": (0.02, 2), "roda_listrik": (0.02, 2),
+        "spion_bulat": (0.01, 2), "spion_kotak": (0.01, 2), "spion_tanduk": (0.01, 2),
+        "kaca_bening": (0.01, 2), "kaca_tinggi": (0.01, 2), "knalpot_racing": (0.02, 2), "lampu_sorot": (0.01, 2),
+        "gerobak": (0.04, 2), "mobil": (0.14, 2), "angkot": (0.14, 2),
+        "warung": (0.08, 1), "rumah": (0.08, 1),
+    }
     for i, build in enumerate(builders):
+        name = build.__name__.replace("buat_", "")
+        STYLE["w"], STYLE["seg"] = gaya.get(name, (0.0, 0))
         coll = build()
         obj = join_collection(coll)
         export_glb(obj)
