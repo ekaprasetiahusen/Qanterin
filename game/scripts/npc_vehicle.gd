@@ -2,9 +2,13 @@ extends AnimatableBody3D
 class_name NpcVehicle
 ## Kendaraan warga: jalan di lajur kiri mengikuti grid jalan, belok acak di perempatan,
 ## melambat & berhenti kalau ada pemain/kendaraan/pejalan kaki di depannya.
+## Anti-macet: hanya mengantre di belakang kendaraan searah, mengalah ke kendaraan yang sudah
+## di dalam perempatan, dan kalau tertahan terlalu lama jalan pelan menembus kendaraan lain.
 
 const LOOK_AHEAD := 7.5
 const HALF_WIDTH := 1.6
+const STUCK_LIMIT := 3.0     # detik diam sebelum memaksa jalan
+const NUDGE_TIME := 2.0      # lama mengabaikan kendaraan lain saat memaksa jalan
 
 var traffic: Traffic
 var rider_visual: RiderVisual   # hanya motor warga
@@ -14,6 +18,8 @@ var _from: Vector2i
 var _to: Vector2i
 var _target: Vector3
 var _exiting := false   # true = sedang menuju akhir ruas (sebelum perempatan)
+var _stuck := 0.0
+var _nudge := 0.0
 
 
 func _ready() -> void:
@@ -44,7 +50,18 @@ func _physics_process(delta: float) -> void:
 		to_target.y = 0.0
 
 	var forward := -global_transform.basis.z
-	var desired := 0.0 if _blocked(forward) else max_speed
+	_nudge = maxf(_nudge - delta, 0.0)
+	var block := _blocked(forward)
+	# Tertahan kendaraan lain terlalu lama: paksa jalan pelan supaya kota tidak macet total.
+	_stuck = _stuck + delta if (block == 1 and speed < 0.3) else 0.0
+	if _stuck > STUCK_LIMIT:
+		_stuck = 0.0
+		_nudge = NUDGE_TIME
+	var desired := max_speed
+	if block == 2:
+		desired = 0.0
+	elif block == 1:
+		desired = 0.0 if _nudge <= 0.0 else max_speed * 0.35
 	speed = move_toward(speed, desired, (14.0 if desired < speed else 4.0) * delta)
 
 	if rider_visual:
@@ -73,14 +90,24 @@ func _next_target() -> void:
 		_exiting = true
 
 
-## Ada sesuatu tepat di depan?
-func _blocked(forward: Vector3) -> bool:
+## Ada sesuatu tepat di depan? 0 = jalan, 1 = tertahan kendaraan NPC, 2 = ada pemain/pejalan kaki.
+func _blocked(forward: Vector3) -> int:
 	var right := Vector3(-forward.z, 0.0, forward.x)
+	var me_inside := Traffic.in_intersection(global_position)
+	var result := 0
 	for o in traffic.obstacles():
 		if o == self:
 			continue
 		var rel := o.global_position - global_position
 		var ahead := rel.dot(forward)
-		if ahead > 0.5 and ahead < LOOK_AHEAD and absf(rel.dot(right)) < HALF_WIDTH:
-			return true
-	return false
+		if ahead <= 0.5 or ahead >= LOOK_AHEAD or absf(rel.dot(right)) >= HALF_WIDTH:
+			continue
+		if not (o is NpcVehicle):
+			return 2   # pemain & pejalan kaki selalu didahulukan
+		var other_fwd := -o.global_transform.basis.z
+		if other_fwd.dot(forward) > 0.5:
+			result = 1   # antre di belakang kendaraan searah
+		elif not me_inside and Traffic.in_intersection(o.global_position):
+			result = 1   # yang sudah di perempatan jalan duluan
+		# Kendaraan lain yang memotong saat kita sudah di perempatan: jalan terus.
+	return result

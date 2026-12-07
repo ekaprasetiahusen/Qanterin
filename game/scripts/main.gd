@@ -121,9 +121,13 @@ func _go_to_menu() -> void:
 
 # ---------------------------------------------------------------- pesanan
 
-## Jumlah pesanan aktif maksimal naik setiap 3 level (1 -> 2 -> 3).
+## Jumlah pesanan aktif maksimal: kapasitas tas + 1 (tas lebih besar = pesanan lebih banyak),
+## minimal ikut level (naik tiap 3 level), paling banyak 5.
+const MAX_ORDERS := 5
+
 func max_active_orders() -> int:
-	return clampi(1 + (GameData.level - 1) / 3, 1, 3)
+	var by_level := 1 + (GameData.level - 1) / 3
+	return clampi(maxi(by_level, GameData.bag_capacity() + 1), 1, MAX_ORDERS)
 
 
 func _tick_orders(delta: float) -> void:
@@ -131,7 +135,9 @@ func _tick_orders(delta: float) -> void:
 		_spawn_timer -= delta
 		if _spawn_timer <= 0.0:
 			spawn_order()
-			_spawn_timer = _rng.randf_range(3.0, 7.0)
+			# Tas masih longgar: pesanan berikutnya datang lebih cepat.
+			var room := orders.size() < GameData.bag_capacity()
+			_spawn_timer = _rng.randf_range(1.5, 3.0) if room else _rng.randf_range(3.0, 7.0)
 
 	for o in orders.duplicate():
 		o.time_left -= delta

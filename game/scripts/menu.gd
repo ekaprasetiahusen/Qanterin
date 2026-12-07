@@ -8,6 +8,8 @@ var _stats: Button
 var _stats_stars: StarRow
 var _quest_dot: Panel
 var _screen: Control
+var _logo: TextureRect
+var _t := 0.0
 
 
 func _ready() -> void:
@@ -34,22 +36,14 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 14)
 	row.add_child(col)
 
-	var logo_row := HBoxContainer.new()
-	logo_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	logo_row.add_theme_constant_override("separation", 18)
-	var icon := TextureRect.new()
-	icon.texture = load("res://icon.svg")
-	icon.custom_minimum_size = Vector2(110, 110)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo_row.add_child(icon)
-	var title := Label.new()
-	title.text = "QANTERIN"
-	title.add_theme_font_size_override("font_size", 92)
-	title.add_theme_color_override("font_outline_color", Color("5a1e00"))
-	title.add_theme_constant_override("outline_size", 18)
-	logo_row.add_child(title)
-	col.add_child(logo_row)
+	# Logo resmi Qanterin (lambang Q + kurir), sedikit berdenyut supaya hidup.
+	var logo := TextureRect.new()
+	logo.texture = load("res://assets/ui/logo_qanterin.png")
+	logo.custom_minimum_size = Vector2(0, 210)
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	col.add_child(logo)
+	_logo = logo
 
 	var tagline := Label.new()
 	tagline.text = "Pesanan panas, antar secepat kilat!"
@@ -76,7 +70,6 @@ func _ready() -> void:
 	stats_row.add_child(stats)
 	col.add_child(stats_row)
 
-	col.add_child(_spacer(10))
 	var fresh := GameData.total_deliveries == 0 and GameData.money == 0
 	var play := UiKit.button("MULAI ANTAR!" if fresh else "LANJUT ANTAR!", Vector2(420, 92), 40)
 	play.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -217,3 +210,11 @@ func _spacer(h: float) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(0, h)
 	return c
+
+
+func _process(delta: float) -> void:
+	if _logo:
+		_t += delta
+		_logo.pivot_offset = _logo.size / 2.0
+		var s := 1.0 + sin(_t * 2.2) * 0.025
+		_logo.scale = Vector2(s, s)

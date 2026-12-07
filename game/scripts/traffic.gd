@@ -62,6 +62,16 @@ static func lane_point(base: Vector3, dir: Vector3, along: float) -> Vector3:
 	return base + dir * along + Vector3(dir.z, 0.0, -dir.x) * LANE
 
 
+## Di dalam kotak perempatan (dekat titik simpang mana pun)?
+static func in_intersection(pos: Vector3) -> bool:
+	for gx: float in GRID:
+		if absf(pos.x - gx) < STOP_LINE:
+			for gz: float in GRID:
+				if absf(pos.z - gz) < STOP_LINE:
+					return true
+	return false
+
+
 ## Semua yang harus dihindari NPC (pemain, kendaraan, pejalan kaki).
 func obstacles() -> Array[Node3D]:
 	var out: Array[Node3D] = []

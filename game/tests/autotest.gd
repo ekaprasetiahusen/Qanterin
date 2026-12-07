@@ -153,6 +153,7 @@ func _process(_delta: float) -> void:
 			motor.gas_pressed = false
 			_check(game_data.stats["crashes"] > crashes_before, "nabrak kendaraan warga = tabrakan")
 			_check(motor.fx.sparks.emitting, "percikan saat tabrakan")
+			_test_orders_and_traffic(motor)
 			_shot("05b_lalulintas")
 		160:
 			remove_child(main)
@@ -205,6 +206,44 @@ func _process(_delta: float) -> void:
 			game_data.reset_progress()
 			print("AUTOTEST DONE, gagal: ", fails)
 			get_tree().quit(fails)
+
+
+func _test_orders_and_traffic(motor: Motor) -> void:
+	# Tas besar = pesanan aktif lebih banyak.
+	var bag_before: int = game_data.upgrades["bag"]
+	game_data.upgrades["bag"] = 0
+	_check(main.max_active_orders() == 2, "tas 1: maksimal 2 pesanan")
+	game_data.upgrades["bag"] = 2
+	_check(main.max_active_orders() == 4, "tas 3: maksimal 4 pesanan")
+	game_data.upgrades["bag"] = bag_before
+
+	# Anti-macet: aturan siapa mengalah di perempatan.
+	motor.global_position = Vector3(30, 0.3, 30)
+	var a: NpcVehicle = main.traffic.vehicles[0]
+	var b: NpcVehicle = main.traffic.vehicles[1]
+	var base := Vector3(-60, 0, -60)
+	a.set_physics_process(false)
+	b.set_physics_process(false)
+	a.global_position = base + Vector3(0, 0, 10)
+	a.look_at(base + Vector3(0, 0, -10), Vector3.UP)
+	var fwd := -a.global_transform.basis.z
+	b.global_position = base + Vector3(0, 0, 5)
+	b.look_at(b.global_position + Vector3(10, 0, 0), Vector3.UP)
+	_check(a._blocked(fwd) == 1, "mengalah ke kendaraan yang sudah di perempatan")
+	b.look_at(b.global_position + Vector3(0, 0, -10), Vector3.UP)
+	_check(a._blocked(fwd) == 1, "antre di belakang kendaraan searah")
+	a.global_position = base + Vector3(0, 0, 3)
+	b.global_position = base + Vector3(0, 0, -1)
+	b.look_at(b.global_position + Vector3(10, 0, 0), Vector3.UP)
+	_check(a._blocked(fwd) == 0, "sudah di perempatan: tidak berhenti untuk kendaraan yang memotong")
+	# Pengaman: diam terlalu lama -> jalan pelan menembus.
+	b.look_at(b.global_position + Vector3(0, 0, -10), Vector3.UP)
+	a._stuck = NpcVehicle.STUCK_LIMIT + 0.1
+	a.speed = 0.0
+	a._physics_process(0.016)
+	_check(a._nudge > 0.0 and a.speed > 0.0, "kendaraan yang tertahan lama jalan lagi")
+	a.set_physics_process(true)
+	b.set_physics_process(true)
 
 
 func _test_shop() -> void:
