@@ -47,6 +47,13 @@ PALET = {
     "daun": "4caf50",
     "daun_muda": "7ccf5a",
     "visor": "2a3550",
+    # bisa diganti warnanya oleh skin di game:
+    "cat_bodi": "f4efe6",
+    "jaket": "ff7a1a",
+    "cat_helm": "ffd21f",
+    "cat_tas": "ff7a1a",
+    "cat_knalpot": "b8bec7",
+    "neon": "2ef2ff",
 }
 
 _materials = {}
@@ -66,6 +73,9 @@ def mat(name):
     bsdf = m.node_tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
     bsdf.inputs["Roughness"].default_value = 0.85
+    if name == "neon":
+        bsdf.inputs["Emission Color"].default_value = (*rgb, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = 2.0
     m.diffuse_color = (*rgb, 1.0)
     _materials[name] = m
     return m
@@ -125,41 +135,197 @@ def new_collection(name):
 
 # ------------------------------------------------------------------ aset
 
-def buat_motor():
-    c = new_collection("motor")
+# --- Motor & kurir -------------------------------------------------------------
+# Semua motor memakai titik pasang yang sama (dalam meter, Blender):
+#   ujung setang  x = +-0.36, y = 0.60, z = 1.33
+#   kepala kurir  (0, -0.17, 1.76)
+#   tas antar     (0, -0.62, 1.17)
+#   kaca depan    (0, 0.66, 1.5)
+# Jadi semua aksesoris cocok di semua motor.
+# Material bernama "cat_*" dan "jaket" bisa diganti warnanya oleh game (skin).
+
+def _roda(c, radius=0.3, velg="abu"):
     for i, y in enumerate((-0.65, 0.65)):
-        cylinder(c, f"roda_{i}", 0.3, 0.16, (0, y, 0.3), "hitam", rot=(0, 90, 0), verts=14)
-        cylinder(c, f"velg_{i}", 0.15, 0.18, (0, y, 0.3), "abu", rot=(0, 90, 0), verts=10)
-    box(c, "dek", (0.42, 0.9, 0.12), (0, 0.0, 0.42), "putih_motor")
-    box(c, "bodi_belakang", (0.46, 0.75, 0.38), (0, -0.38, 0.66), "putih_motor")
-    box(c, "list_oranye", (0.48, 0.77, 0.08), (0, -0.38, 0.55), "oranye")
-    box(c, "jok", (0.38, 0.62, 0.1), (0, -0.3, 0.9), "hitam")
-    box(c, "tameng_depan", (0.46, 0.16, 0.75), (0, 0.56, 0.78), "putih_motor", rot=(-15, 0, 0))
-    box(c, "spakbor", (0.24, 0.45, 0.06), (0, 0.65, 0.66), "oranye")
+        cylinder(c, f"roda_{i}", radius, 0.16, (0, y, radius), "hitam", rot=(0, 90, 0), verts=14)
+        cylinder(c, f"velg_{i}", radius * 0.5, 0.18, (0, y, radius), velg, rot=(0, 90, 0), verts=10)
+
+
+def _setang(c):
     cylinder(c, "stang_tiang", 0.04, 0.6, (0, 0.62, 1.05), "abu", rot=(-15, 0, 0), verts=8)
     box(c, "setang", (0.72, 0.06, 0.06), (0, 0.6, 1.33), "hitam")
+
+
+def buat_motor_matic():
+    c = new_collection("motor_matic")
+    _roda(c)
+    box(c, "dek", (0.42, 0.9, 0.12), (0, 0.0, 0.42), "cat_bodi")
+    box(c, "bodi_belakang", (0.46, 0.75, 0.38), (0, -0.38, 0.66), "cat_bodi")
+    box(c, "list_aksen", (0.48, 0.77, 0.08), (0, -0.38, 0.55), "oranye")
+    box(c, "jok", (0.38, 0.62, 0.1), (0, -0.3, 0.9), "hitam")
+    box(c, "tameng_depan", (0.46, 0.16, 0.75), (0, 0.56, 0.78), "cat_bodi", rot=(-15, 0, 0))
+    box(c, "spakbor", (0.24, 0.45, 0.06), (0, 0.65, 0.66), "oranye")
     box(c, "lampu", (0.2, 0.06, 0.14), (0, 0.67, 1.08), "kuning")
-    # tas antar khas Qanterin
-    box(c, "tas", (0.56, 0.5, 0.5), (0, -0.62, 1.17), "oranye")
-    box(c, "tas_garis", (0.58, 0.52, 0.09), (0, -0.62, 1.2), "krem")
-    box(c, "tas_tutup", (0.6, 0.54, 0.05), (0, -0.62, 1.44), "kuning")
+    box(c, "rak", (0.4, 0.45, 0.05), (0, -0.62, 0.9), "hitam")
+    _setang(c)
+    return c
+
+
+def buat_motor_bebek():
+    c = new_collection("motor_bebek")
+    _roda(c, 0.32, velg="krem")
+    box(c, "rangka", (0.12, 1.1, 0.1), (0, 0.0, 0.55), "abu_gelap", rot=(8, 0, 0))
+    box(c, "tangki", (0.4, 0.55, 0.36), (0, -0.2, 0.7), "cat_bodi")
+    box(c, "tameng_kaki", (0.36, 0.1, 0.45), (0, 0.35, 0.62), "cat_bodi", rot=(-10, 0, 0))
+    box(c, "jok_panjang", (0.36, 0.85, 0.1), (0, -0.28, 0.92), "hitam")
+    for side, x in (("k", -0.1), ("n", 0.1)):
+        cylinder(c, f"garpu_{side}", 0.035, 0.85, (x, 0.62, 0.72), "abu", rot=(-20, 0, 0), verts=6)
+    cylinder(c, "lampu_bulat", 0.12, 0.1, (0, 0.7, 1.12), "kuning", rot=(90, 0, 0), verts=12)
+    box(c, "spakbor_depan", (0.2, 0.4, 0.05), (0, 0.68, 0.7), "cat_bodi")
+    box(c, "spakbor_belakang", (0.22, 0.5, 0.06), (0, -0.66, 0.7), "cat_bodi")
+    box(c, "rak", (0.4, 0.5, 0.05), (0, -0.62, 0.9), "abu")
+    _setang(c)
+    return c
+
+
+def buat_motor_listrik():
+    c = new_collection("motor_listrik")
+    for i, y in enumerate((-0.65, 0.65)):
+        cylinder(c, f"roda_{i}", 0.3, 0.16, (0, y, 0.3), "hitam", rot=(0, 90, 0), verts=16)
+        cylinder(c, f"velg_neon_{i}", 0.2, 0.17, (0, y, 0.3), "neon", rot=(0, 90, 0), verts=16)
+    box(c, "bodi", (0.42, 1.25, 0.28), (0, -0.05, 0.6), "cat_bodi", rot=(4, 0, 0))
+    box(c, "baterai", (0.3, 0.45, 0.22), (0, -0.05, 0.42), "abu_gelap")
+    box(c, "garis_neon", (0.44, 1.2, 0.04), (0, -0.05, 0.48), "neon")
+    box(c, "kepala", (0.44, 0.3, 0.55), (0, 0.55, 0.88), "cat_bodi", rot=(-25, 0, 0))
+    box(c, "lampu_neon", (0.34, 0.05, 0.06), (0, 0.72, 1.02), "neon")
+    box(c, "jok", (0.36, 0.6, 0.08), (0, -0.3, 0.86), "hitam")
+    box(c, "rak", (0.4, 0.5, 0.05), (0, -0.62, 0.9), "hitam")
+    _setang(c)
     return c
 
 
 def buat_kurir():
-    """Kurir dalam pose duduk, origin sama dengan motor (dipasang di atas motor)."""
+    """Kurir pose duduk tanpa helm (helm/topi adalah item terpisah)."""
     c = new_collection("kurir")
     for side, x in (("k", -0.12), ("n", 0.12)):
         box(c, f"paha_{side}", (0.15, 0.42, 0.15), (x, -0.05, 0.98), "biru_celana")
         box(c, f"betis_{side}", (0.14, 0.14, 0.42), (x * 1.2, 0.18, 0.72), "biru_celana")
         box(c, f"sepatu_{side}", (0.15, 0.24, 0.1), (x * 1.2, 0.24, 0.5), "hitam")
-        box(c, f"lengan_{side}", (0.11, 0.74, 0.11), (x * 2.2, 0.22, 1.38), "oranye", rot=(-10, 0, 0))
+        box(c, f"lengan_{side}", (0.11, 0.74, 0.11), (x * 2.2, 0.22, 1.38), "jaket", rot=(-10, 0, 0))
         box(c, f"tangan_{side}", (0.1, 0.1, 0.1), (x * 2.6, 0.58, 1.33), "kulit")
-    box(c, "badan", (0.42, 0.26, 0.55), (0, -0.2, 1.3), "oranye")
-    box(c, "rompi_garis", (0.43, 0.27, 0.07), (0, -0.2, 1.35), "kuning")
+    box(c, "badan", (0.42, 0.26, 0.55), (0, -0.2, 1.3), "jaket")
+    box(c, "rompi_garis", (0.43, 0.27, 0.07), (0, -0.2, 1.35), "krem")
     box(c, "leher", (0.12, 0.12, 0.08), (0, -0.17, 1.6), "kulit")
-    ico(c, "helm", 0.19, (0, -0.17, 1.76), "kuning", scale=(1, 1.05, 0.9))
+    ico(c, "kepala", 0.15, (0, -0.15, 1.74), "kulit")
+    return c
+
+
+# --- Kepala (helm / topi). Pusat kepala di (0, -0.17, 1.76). ------------------
+
+def buat_helm_standar():
+    c = new_collection("helm_standar")
+    ico(c, "cangkang", 0.19, (0, -0.17, 1.77), "cat_helm", scale=(1, 1.05, 0.9))
     box(c, "visor", (0.26, 0.06, 0.12), (0, 0.0, 1.74), "visor")
+    return c
+
+
+def buat_helm_retro():
+    c = new_collection("helm_retro")
+    ico(c, "cangkang", 0.18, (0, -0.18, 1.82), "cat_helm", scale=(1, 1.05, 0.7))
+    box(c, "tali_kacamata", (0.34, 0.3, 0.04), (0, -0.15, 1.8), "hitam")
+    for side, x in (("k", -0.07), ("n", 0.07)):
+        cylinder(c, f"kacamata_{side}", 0.05, 0.05, (x, 0.0, 1.8), "kaca", rot=(90, 0, 0), verts=10)
+    return c
+
+
+def buat_helm_fullface():
+    c = new_collection("helm_fullface")
+    ico(c, "cangkang", 0.21, (0, -0.17, 1.76), "cat_helm", scale=(1, 1.1, 0.95))
+    box(c, "pelindung_dagu", (0.3, 0.12, 0.14), (0, 0.0, 1.64), "cat_helm")
+    box(c, "visor_lebar", (0.32, 0.06, 0.12), (0, 0.03, 1.77), "visor")
+    return c
+
+
+def buat_topi():
+    c = new_collection("topi")
+    cylinder(c, "kubah", 0.16, 0.12, (0, -0.16, 1.85), "cat_helm", verts=12)
+    box(c, "lidah", (0.26, 0.2, 0.03), (0, 0.0, 1.8), "cat_helm", rot=(-8, 0, 0))
+    return c
+
+
+# --- Spion (kiri & kanan sekaligus) -------------------------------------------
+
+def buat_spion_bulat():
+    c = new_collection("spion_bulat")
+    for side, x in (("k", -1), ("n", 1)):
+        cylinder(c, f"tangkai_{side}", 0.015, 0.25, (x * 0.34, 0.6, 1.45), "hitam", verts=6)
+        cylinder(c, f"kaca_{side}", 0.07, 0.03, (x * 0.36, 0.6, 1.58), "hitam", rot=(90, 0, 0), verts=12)
+        cylinder(c, f"cermin_{side}", 0.055, 0.032, (x * 0.36, 0.59, 1.58), "kaca", rot=(90, 0, 0), verts=12)
+    return c
+
+
+def buat_spion_kotak():
+    c = new_collection("spion_kotak")
+    for side, x in (("k", -1), ("n", 1)):
+        cylinder(c, f"tangkai_{side}", 0.015, 0.25, (x * 0.34, 0.6, 1.45), "hitam", verts=6)
+        box(c, f"kaca_{side}", (0.15, 0.03, 0.09), (x * 0.37, 0.6, 1.58), "hitam")
+        box(c, f"cermin_{side}", (0.13, 0.032, 0.07), (x * 0.37, 0.59, 1.58), "kaca")
+    return c
+
+
+def buat_spion_tanduk():
+    c = new_collection("spion_tanduk")
+    for side, x in (("k", -1), ("n", 1)):
+        cylinder(c, f"tangkai_{side}", 0.015, 0.42, (x * 0.44, 0.6, 1.5), "abu", rot=(0, x * 35, 0), verts=6)
+        box(c, f"kaca_{side}", (0.17, 0.03, 0.07), (x * 0.56, 0.6, 1.67), "hitam")
+        box(c, f"cermin_{side}", (0.15, 0.032, 0.05), (x * 0.56, 0.59, 1.67), "kaca")
+    return c
+
+
+# --- Tas antar ------------------------------------------------------------------
+
+def buat_tas_kotak():
+    c = new_collection("tas_kotak")
+    box(c, "tas", (0.56, 0.5, 0.5), (0, -0.62, 1.17), "cat_tas")
+    box(c, "tas_garis", (0.58, 0.52, 0.09), (0, -0.62, 1.2), "krem")
+    box(c, "tas_tutup", (0.6, 0.54, 0.05), (0, -0.62, 1.44), "kuning")
+    return c
+
+
+def buat_tas_termos():
+    c = new_collection("tas_termos")
+    cylinder(c, "badan", 0.28, 0.5, (0, -0.62, 1.17), "cat_tas", verts=14)
+    cylinder(c, "tutup", 0.3, 0.06, (0, -0.62, 1.45), "krem", verts=14)
+    box(c, "pegangan", (0.3, 0.04, 0.06), (0, -0.62, 1.52), "hitam")
+    return c
+
+
+# --- Aksesoris motor ----------------------------------------------------------
+
+def buat_kaca_bening():
+    c = new_collection("kaca_bening")
+    box(c, "kaca", (0.5, 0.03, 0.4), (0, 0.68, 1.48), "kaca", rot=(-20, 0, 0))
+    return c
+
+
+def buat_kaca_tinggi():
+    c = new_collection("kaca_tinggi")
+    box(c, "kaca", (0.56, 0.03, 0.72), (0, 0.7, 1.62), "kaca", rot=(-15, 0, 0))
+    box(c, "bingkai", (0.58, 0.04, 0.05), (0, 0.69, 1.27), "hitam")
+    return c
+
+
+def buat_knalpot_racing():
+    c = new_collection("knalpot_racing")
+    cylinder(c, "pipa", 0.07, 0.62, (0.26, -0.42, 0.42), "cat_knalpot", rot=(80, 0, 0), verts=10)
+    cylinder(c, "ujung", 0.09, 0.16, (0.26, -0.76, 0.48), "hitam", rot=(80, 0, 0), verts=10)
+    return c
+
+
+def buat_lampu_sorot():
+    c = new_collection("lampu_sorot")
+    box(c, "batang", (0.42, 0.04, 0.04), (0, 0.66, 1.24), "hitam")
+    for side, x in (("k", -0.16), ("n", 0.16)):
+        cylinder(c, f"lampu_{side}", 0.07, 0.1, (x, 0.7, 1.24), "kuning", rot=(90, 0, 0), verts=10)
     return c
 
 
@@ -255,13 +421,20 @@ def export_glb(obj):
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     os.makedirs(OUT_DIR, exist_ok=True)
-    builders = [buat_motor, buat_kurir, buat_warung, buat_rumah, buat_jalan, buat_pohon]
-    spacing = 14.0
+    builders = [
+        buat_motor_matic, buat_motor_bebek, buat_motor_listrik, buat_kurir,
+        buat_helm_standar, buat_helm_retro, buat_helm_fullface, buat_topi,
+        buat_spion_bulat, buat_spion_kotak, buat_spion_tanduk,
+        buat_tas_kotak, buat_tas_termos,
+        buat_kaca_bening, buat_kaca_tinggi, buat_knalpot_racing, buat_lampu_sorot,
+        buat_warung, buat_rumah, buat_jalan, buat_pohon,
+    ]
     for i, build in enumerate(builders):
         coll = build()
         obj = join_collection(coll)
         export_glb(obj)
-        obj.location.x = i * spacing  # dijejer rapi di file .blend
+        obj.location.x = (i % 7) * 14.0  # dijejer rapi di file .blend
+        obj.location.y = (i // 7) * 14.0
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_PATH)
     print("[Qanterin] tersimpan:", BLEND_PATH)
 

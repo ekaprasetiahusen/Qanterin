@@ -1,6 +1,6 @@
 # Konsep: Toko Skin, Quest Harian & Qanterin Pass
 
-> Status: **konsep, menunggu persetujuan**. Belum ada kode yang diubah.
+> Status: **disetujui & sudah dibuat** (7 Des 2026). Tanpa bonus +10%, tanpa item uang asli selain Pass. Tombol beli Pass aktif di tahap 7.
 
 ## Prinsip
 
@@ -95,7 +95,21 @@ Yang dibutuhkan dari kamu di tahap 7: akun **Google Play Console** (US$25 sekali
 
 ---
 
-## Pertanyaan untuk disetujui
+## Keputusan
+
+1. Harga item: sesuai tabel di atas (item bisa ditambah nanti).
+2. Bonus +10% Pass Premium: **tidak dipakai**.
+3. Item uang asli selain Pass: **tidak ada**.
+
+## Catatan implementasi
+
+- Katalog item: `game/scripts/catalog.gd` (tambah item = tambah satu baris).
+- Quest & hadiah Pass: `game/scripts/quests.gd`. Progres di `game/scripts/game_data.gd`.
+- Hadiah beruntun 7 hari berupa **Tas Kurir Setia** (tas ungu). Kalau sudah punya, diganti Rp 20.000.
+- Quest "Antar 2 pesanan sekaligus" hanya muncul setelah punya Tas Jumbo.
+- Pembelian Pass: `game/scripts/pass_store.gd` (masih nonaktif sampai tahap 7).
+
+## Pertanyaan awal (sudah dijawab)
 
 1. Harga item toko di atas oke, atau mau lebih murah/mahal?
 2. Bonus +10% uang untuk Pass Premium: dipakai atau tidak (paling aman: tidak)?

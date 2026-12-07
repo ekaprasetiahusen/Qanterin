@@ -3,6 +3,8 @@ extends Node
 ## Tanpa login dan tanpa internet.
 
 signal changed
+## Dikirim saat quest harian selesai (siap diklaim). Teks untuk notifikasi.
+signal quest_completed(text: String)
 
 const SAVE_PATH := "user://save.json"
 const DELIVERIES_PER_LEVEL := 3
@@ -24,9 +26,33 @@ var upgrades := {"speed": 0, "brake": 0, "bag": 0}
 ## Pengaturan: volume musik & efek (0-1), sensitivitas setir (0,5-1,5), getar.
 var settings := {"music": 0.7, "sfx": 0.9, "steer": 1.0, "vibrate": true}
 
+## Garasi Gaya: item yang dimiliki & dipakai (lihat Catalog).
+var owned: Array[String] = []
+var equipped := {}
+
+## Quest harian.
+var quest_date := ""
+var quests := []                 # 3 Dictionary (lihat Quests.roll_one)
+var reroll_used := false
+var streak := 0                  # hari beruntun menyelesaikan quest
+var streak_last := ""            # tanggal terakhir streak bertambah
+
+## Qanterin Pass.
+var pass_id := Quests.PASS_ID
+var pass_start := ""
+var pass_xp := 0
+var pass_premium := false
+var pass_claimed_free: Array[int] = []
+var pass_claimed_premium: Array[int] = []
+
+## Hanya untuk uji otomatis: paksa tanggal "YYYY-MM-DD".
+var date_override := ""
+
 
 func _ready() -> void:
+	_reset_cosmetics()
 	load_game()
+	ensure_daily()
 
 
 func rating() -> float:
@@ -54,6 +80,7 @@ func buy_upgrade(key: String) -> bool:
 		return false
 	money -= cost
 	upgrades[key] = int(upgrades[key]) + 1
+	quest_event("buy")
 	save_game()
 	changed.emit()
 	return true
@@ -70,6 +97,7 @@ func add_delivery(stars: int, earned: int) -> bool:
 		level += 1
 		level_progress = 0
 		leveled = true
+	add_pass_xp(stars * Quests.XP_PER_STAR)
 	save_game()
 	changed.emit()
 	return leveled
@@ -79,13 +107,229 @@ func add_delivery(stars: int, earned: int) -> bool:
 func record_failure() -> void:
 	total_deliveries += 1
 	total_stars += 1
+	quest_reset("no_late")
 	save_game()
 	changed.emit()
 
 
+# --- Garasi Gaya ----------------------------------------------------------------
+
+func owns(id: String) -> bool:
+	return id in owned
+
+
+func buy_item(id: String) -> bool:
+	var info := Catalog.item(id)
+	if info.is_empty() or owns(id) or Catalog.is_reward(id):
+		return false
+	var price := int(info["price"])
+	if money < price:
+		return false
+	money -= price
+	owned.append(id)
+	equipped[String(info["slot"])] = id
+	quest_event("buy")
+	save_game()
+	changed.emit()
+	return true
+
+
+func equip(id: String) -> bool:
+	if not owns(id):
+		return false
+	equipped[String(Catalog.item(id)["slot"])] = id
+	save_game()
+	changed.emit()
+	return true
+
+
+## Lepas item di slot opsional (kaca, knalpot, lampu).
+func unequip(slot: String) -> void:
+	if Catalog.SLOTS.get(slot, {}).get("optional", false):
+		equipped[slot] = ""
+		save_game()
+		changed.emit()
+
+
+func grant_item(id: String) -> void:
+	if not Catalog.item(id).is_empty() and not owns(id):
+		owned.append(id)
+
+
+func _reset_cosmetics() -> void:
+	owned = Catalog.starter_items()
+	equipped = Catalog.default_equipped()
+
+
+# --- Quest harian -----------------------------------------------------------------
+
+func today() -> String:
+	return date_override if date_override != "" else Time.get_date_string_from_system()
+
+
+static func day_number(date: String) -> int:
+	return int(Time.get_unix_time_from_datetime_string(date + "T00:00:00") / 86400)
+
+
+## Ganti quest kalau sudah berganti hari, dan putuskan streak yang bolong.
+func ensure_daily() -> void:
+	var t := today()
+	if pass_start == "":
+		pass_start = t
+	if streak_last != "" and day_number(t) - day_number(streak_last) > 1:
+		streak = 0
+	if quest_date != t or quests.size() != 3:
+		quest_date = t
+		quests = Quests.roll_day(t, bag_capacity())
+		reroll_used = false
+		save_game()
+		changed.emit()
+
+
+func quest_done(q: Dictionary) -> bool:
+	return int(q["progress"]) >= int(q["target"])
+
+
+func quest_event(event: String, amount := 1, param := "") -> void:
+	ensure_daily()
+	var any := false
+	for q: Dictionary in quests:
+		if q["event"] != event or q["claimed"] or quest_done(q):
+			continue
+		if q["param"] != "" and q["param"] != param:
+			continue
+		q["progress"] = mini(int(q["progress"]) + amount, int(q["target"]))
+		any = true
+		if quest_done(q):
+			quest_completed.emit("Quest selesai: %s!\nKlaim di menu Quest & Pass." % q["text"])
+	if any:
+		save_game()
+
+
+## Event beruntun (tanpa nabrak / tanpa telat) mulai lagi dari 0.
+func quest_reset(event: String) -> void:
+	for q: Dictionary in quests:
+		if q["event"] == event and not q["claimed"] and not quest_done(q):
+			q["progress"] = 0
+
+
+## Klaim hadiah quest. Mengembalikan teks hadiah, atau "" kalau gagal.
+func claim_quest(index: int) -> String:
+	if index < 0 or index >= quests.size():
+		return ""
+	var q: Dictionary = quests[index]
+	if q["claimed"] or not quest_done(q):
+		return ""
+	q["claimed"] = true
+	var r: Dictionary = Quests.REWARDS[q["tier"]]
+	money += int(r["money"])
+	add_pass_xp(int(r["xp"]))
+	var msg := "+Rp %s  +%d XP" % [Hud.rupiah(int(r["money"])), int(r["xp"])]
+	var t := today()
+	if streak_last != t:
+		streak += 1
+		streak_last = t
+		if streak % 7 == 3:
+			money += Quests.STREAK_DAY3_MONEY
+			msg += "\nBonus beruntun hari ke-%d: +Rp %s" % [streak, Hud.rupiah(Quests.STREAK_DAY3_MONEY)]
+		elif streak % 7 == 0:
+			add_pass_xp(Quests.STREAK_DAY7_XP)
+			if owns(Quests.STREAK_DAY7_ITEM):
+				money += 20000
+				msg += "\nBonus 7 hari: +%d XP +Rp 20.000" % Quests.STREAK_DAY7_XP
+			else:
+				grant_item(Quests.STREAK_DAY7_ITEM)
+				msg += "\nBonus 7 hari: Tas Kurir Setia + %d XP" % Quests.STREAK_DAY7_XP
+	save_game()
+	changed.emit()
+	return msg
+
+
+func can_reroll(index: int) -> bool:
+	if reroll_used or index < 0 or index >= quests.size():
+		return false
+	var q: Dictionary = quests[index]
+	return not q["claimed"] and not quest_done(q)
+
+
+## Ganti 1 quest (gratis 1x sehari) dengan quest lain di tingkat yang sama.
+func reroll_quest(index: int) -> bool:
+	if not can_reroll(index):
+		return false
+	var q: Dictionary = quests[index]
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	quests[index] = Quests.roll_one(String(q["tier"]), rng, bag_capacity(), String(q["id"]))
+	reroll_used = true
+	save_game()
+	changed.emit()
+	return true
+
+
+# --- Qanterin Pass --------------------------------------------------------------------
+
+func pass_days_left() -> int:
+	return maxi(0, Quests.PASS_DAYS - (day_number(today()) - day_number(pass_start)))
+
+
+func add_pass_xp(xp: int) -> void:
+	if pass_days_left() > 0:
+		pass_xp = mini(pass_xp + xp, Quests.PASS_TIERS * Quests.XP_PER_TIER)
+
+
+func pass_tier() -> int:
+	return mini(pass_xp / Quests.XP_PER_TIER, Quests.PASS_TIERS)
+
+
+func pass_reward(tier: int, premium: bool) -> Variant:
+	return Quests.premium_reward(tier) if premium else Quests.free_reward(tier)
+
+
+func pass_claimed(tier: int, premium: bool) -> bool:
+	return tier in (pass_claimed_premium if premium else pass_claimed_free)
+
+
+func can_claim_pass(tier: int, premium: bool) -> bool:
+	if tier < 1 or tier > pass_tier() or pass_claimed(tier, premium):
+		return false
+	if premium and not pass_premium:
+		return false
+	return pass_reward(tier, premium) != null
+
+
+func claim_pass(tier: int, premium: bool) -> String:
+	if not can_claim_pass(tier, premium):
+		return ""
+	var reward: Variant = pass_reward(tier, premium)
+	if reward is int:
+		money += int(reward)
+	else:
+		grant_item(String(reward))
+	if premium:
+		pass_claimed_premium.append(tier)
+	else:
+		pass_claimed_free.append(tier)
+	save_game()
+	changed.emit()
+	return Quests.reward_text(reward)
+
+
+## Untuk titik merah di menu: ada quest/hadiah Pass yang bisa diklaim?
+func has_unclaimed() -> bool:
+	for q: Dictionary in quests:
+		if not q["claimed"] and quest_done(q):
+			return true
+	for tier in range(1, pass_tier() + 1):
+		if can_claim_pass(tier, false) or can_claim_pass(tier, true):
+			return true
+	return false
+
+
+# --- Simpan & muat ---------------------------------------------------------------
+
 func save_game() -> void:
 	var data := {
-		"version": 1,
+		"version": 2,
 		"money": money,
 		"level": level,
 		"level_progress": level_progress,
@@ -93,6 +337,17 @@ func save_game() -> void:
 		"total_stars": total_stars,
 		"upgrades": upgrades,
 		"settings": settings,
+		"owned": owned,
+		"equipped": equipped,
+		"quest_date": quest_date,
+		"quests": quests,
+		"reroll_used": reroll_used,
+		"streak": streak,
+		"streak_last": streak_last,
+		"pass": {
+			"id": pass_id, "start": pass_start, "xp": pass_xp, "premium": pass_premium,
+			"claimed_free": pass_claimed_free, "claimed_premium": pass_claimed_premium,
+		},
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f:
@@ -120,6 +375,44 @@ func load_game() -> void:
 	settings["sfx"] = clampf(float(st.get("sfx", 0.9)), 0.0, 1.0)
 	settings["steer"] = clampf(float(st.get("steer", 1.0)), 0.5, 1.5)
 	settings["vibrate"] = bool(st.get("vibrate", true))
+
+	# Kosmetik: abaikan id yang sudah tidak ada di katalog.
+	_reset_cosmetics()
+	for id in d.get("owned", []):
+		grant_item(String(id))
+	var eq: Dictionary = d.get("equipped", {})
+	for slot: String in Catalog.SLOTS:
+		var id := String(eq.get(slot, equipped[slot]))
+		if id == "" and Catalog.SLOTS[slot]["optional"]:
+			equipped[slot] = ""
+		elif owns(id) and Catalog.item(id)["slot"] == slot:
+			equipped[slot] = id
+
+	quest_date = String(d.get("quest_date", ""))
+	quests = []
+	for q in d.get("quests", []):
+		if typeof(q) == TYPE_DICTIONARY and not Quests.find_def(String(q.get("id", ""))).is_empty():
+			var qd: Dictionary = q
+			qd["progress"] = int(qd.get("progress", 0))
+			qd["target"] = int(qd.get("target", 1))
+			qd["claimed"] = bool(qd.get("claimed", false))
+			qd["param"] = String(qd.get("param", ""))
+			quests.append(qd)
+	reroll_used = bool(d.get("reroll_used", false))
+	streak = int(d.get("streak", 0))
+	streak_last = String(d.get("streak_last", ""))
+
+	var p: Dictionary = d.get("pass", {})
+	if String(p.get("id", "")) == Quests.PASS_ID:
+		pass_start = String(p.get("start", ""))
+		pass_xp = int(p.get("xp", 0))
+		pass_premium = bool(p.get("premium", false))
+		pass_claimed_free.clear()
+		for t in p.get("claimed_free", []):
+			pass_claimed_free.append(int(t))
+		pass_claimed_premium.clear()
+		for t in p.get("claimed_premium", []):
+			pass_claimed_premium.append(int(t))
 	changed.emit()
 
 
@@ -128,7 +421,7 @@ func set_setting(key: String, value: Variant) -> void:
 	save_game()
 
 
-## Reset progres (uang, level, upgrade). Pengaturan tetap.
+## Reset semua progres (uang, level, upgrade, item, quest, Pass). Pengaturan tetap.
 func reset_progress() -> void:
 	money = 0
 	level = 1
@@ -136,5 +429,17 @@ func reset_progress() -> void:
 	total_deliveries = 0
 	total_stars = 0
 	upgrades = {"speed": 0, "brake": 0, "bag": 0}
+	_reset_cosmetics()
+	quest_date = ""
+	quests = []
+	reroll_used = false
+	streak = 0
+	streak_last = ""
+	pass_start = ""
+	pass_xp = 0
+	pass_premium = false
+	pass_claimed_free.clear()
+	pass_claimed_premium.clear()
+	ensure_daily()
 	save_game()
 	changed.emit()

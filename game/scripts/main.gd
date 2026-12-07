@@ -36,6 +36,7 @@ var current_place: Place
 
 var _next_order_id := 1
 var _spawn_timer := 0.8
+var _play_time := 0.0
 var _materials := {}
 var _rng := RandomNumberGenerator.new()
 var _zone_to_place := {}
@@ -71,6 +72,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_update_camera(delta)
 	_tick_orders(delta)
+	_play_time += delta
+	if _play_time >= 10.0:
+		_play_time -= 10.0
+		GameData.quest_event("play", 10)
 	_update_targets()
 	_refresh_action()
 	hud.update_orders(orders)
@@ -183,6 +188,7 @@ func _on_action() -> void:
 		for o in picked:
 			o.picked = true
 			o.condition = 1.0
+			GameData.quest_event("pickup_at", 1, current_place.title)
 		var first := picked[0]
 		Sound.play("ambil")
 		hud.show_toast("Pesanan aman di tas!\nGas ke %s!" % first.dropoff.title)
@@ -192,6 +198,7 @@ func _deliver(list: Array[Order]) -> void:
 	var total := 0
 	var best_stars := 0
 	var leveled := false
+	var multi := _carried_count() >= 2
 	for o in list:
 		var stars := o.stars()
 		var earned := o.pay + o.tip()
@@ -199,6 +206,14 @@ func _deliver(list: Array[Order]) -> void:
 		best_stars = maxi(best_stars, stars)
 		orders.erase(o)
 		leveled = GameData.add_delivery(stars, earned) or leveled
+		GameData.quest_event("deliver")
+		GameData.quest_event("clean")
+		GameData.quest_event("no_late")
+		GameData.quest_event("earn", earned)
+		if stars == 5:
+			GameData.quest_event("five_star")
+		if multi:
+			GameData.quest_event("multi")
 	var cheer: String = ["Sampai juga...", "Sampai juga...", "Lumayan, Kurir!", "Mantap!", "SEMPURNA!"][best_stars - 1]
 	var msg := "%s  %d/5 bintang\n+Rp %s" % [cheer, best_stars, Hud.rupiah(total)]
 	Sound.play("naik_level" if leveled else "sukses")
@@ -209,6 +224,7 @@ func _deliver(list: Array[Order]) -> void:
 
 func _on_crashed(strength: float) -> void:
 	Sound.play("tabrak", randf_range(0.9, 1.1))
+	GameData.quest_reset("clean")
 	if GameData.settings["vibrate"]:
 		Input.vibrate_handheld(roundi(40 + strength * 120))
 	var any := false

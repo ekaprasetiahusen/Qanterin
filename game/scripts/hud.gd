@@ -28,6 +28,7 @@ var _bag := Vector2i(0, 1)
 func setup(p_motor: Motor, main: Node) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	motor = p_motor
+	GameData.quest_completed.connect(_on_quest_completed)
 
 	controls = TouchControls.new()
 	controls.motor = motor
@@ -107,6 +108,16 @@ func show_toast(text: String, duration := 2.5) -> void:
 	_toast_tween = create_tween()
 	_toast_tween.tween_interval(duration)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.5)
+
+
+## Muncul setelah notifikasi antar selesai, supaya tidak saling menimpa.
+func _on_quest_completed(text: String) -> void:
+	get_tree().create_timer(3.2).timeout.connect(_show_quest_toast.bind(text))
+
+
+func _show_quest_toast(text: String) -> void:
+	Sound.play("naik_level")
+	show_toast(text, 3.0)
 
 
 func is_overlay_open() -> bool:

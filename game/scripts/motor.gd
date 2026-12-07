@@ -94,8 +94,7 @@ func apply_upgrades() -> void:
 
 
 func _build_visual() -> void:
-	# Model dari Blender (blender/buat_aset.py). Kurir dipasang di atas motor.
-	_body_visual = Node3D.new()
+	# Model dari Blender (blender/buat_aset.py). Dirakit dari item Garasi Gaya.
+	# Item yang dipakai di Garasi Gaya ikut tampil di jalan.
+	_body_visual = RiderVisual.new(GameData.equipped)
 	add_child(_body_visual)
-	_body_visual.add_child(load("res://assets/models/motor.glb").instantiate())
-	_body_visual.add_child(load("res://assets/models/kurir.glb").instantiate())

@@ -35,6 +35,13 @@ docs/      Dokumen desain dan aset toko Play Store
 - Tema UI (setelah mengubah `scripts/ui_theme.gd`): `godot --headless --path game res://tests/buat_tema.tscn`
 - Uji otomatis: `godot --path game res://tests/autotest.tscn` (mereset progres simpanan di PC)
 
+## Menambah item Garasi Gaya
+
+1. (Opsional) buat model di `blender/buat_aset.py` dengan titik pasang yang sama (lihat komentar di file), lalu jalankan ulang skripnya.
+   Bagian yang bisa dicat memakai material `cat_bodi`, `jaket`, `cat_helm`, `cat_tas`, atau `cat_knalpot`.
+2. Tambahkan satu baris di `ITEMS` pada `game/scripts/catalog.gd` (slot, nama, harga, model, warna).
+3. Untuk hadiah Pass, daftarkan juga di `PASS_FREE` / `PASS_PREMIUM_SPECIAL` pada `game/scripts/quests.gd`.
+
 ## Aturan repo
 
 - File besar (.blend, .glb, tekstur, audio) disimpan dengan Git LFS.

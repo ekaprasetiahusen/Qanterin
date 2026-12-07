@@ -3,7 +3,10 @@ extends Control
 
 const GAME_SCENE := "res://scenes/main.tscn"
 
-var _pivot: Node3D
+var _showcase: Showcase
+var _stats: Label
+var _quest_dot: Panel
+var _screen: Control
 
 
 func _ready() -> void:
@@ -20,7 +23,8 @@ func _ready() -> void:
 	row.add_theme_constant_override("separation", 30)
 	margin.add_child(row)
 
-	row.add_child(_build_showcase())
+	_showcase = Showcase.new(GameData.equipped)
+	row.add_child(_showcase)
 
 	var col := VBoxContainer.new()
 	col.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -55,11 +59,10 @@ func _ready() -> void:
 	col.add_child(tagline)
 
 	var stats := Label.new()
+	_stats = stats
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stats.add_theme_font_size_override("font_size", 22)
 	stats.add_theme_color_override("font_color", UiTheme.CREAM)
-	var rating := "-" if GameData.total_deliveries == 0 else "%.1f" % GameData.rating()
-	stats.text = "Dompet Rp %s   •   Level %d   •   Rating %s" % [Hud.rupiah(GameData.money), GameData.level, rating]
 	col.add_child(stats)
 
 	col.add_child(_spacer(10))
@@ -68,6 +71,19 @@ func _ready() -> void:
 	play.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	play.pressed.connect(func() -> void: get_tree().change_scene_to_file(GAME_SCENE))
 	col.add_child(play)
+
+	var mid := HBoxContainer.new()
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.add_theme_constant_override("separation", 16)
+	var shop := UiKit.button("Garasi Gaya", Vector2(260, 70), 26)
+	shop.pressed.connect(_open_screen.bind(GarasiGaya))
+	mid.add_child(shop)
+	var quest := UiKit.button("Quest & Pass", Vector2(260, 70), 26)
+	quest.pressed.connect(_open_screen.bind(QuestPassScreen))
+	_quest_dot = _make_dot()
+	quest.add_child(_quest_dot)
+	mid.add_child(quest)
+	col.add_child(mid)
 
 	var small := HBoxContainer.new()
 	small.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -91,18 +107,48 @@ func _ready() -> void:
 	version.position -= Vector2(20, 10)
 	add_child(version)
 
+	_refresh()
 	Sound.set_engine(false)
 	Sound.play_music()
 
 
-func _process(delta: float) -> void:
-	if _pivot:
-		_pivot.rotation.y += delta * 0.6
-
-
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		get_tree().quit()
+		if is_instance_valid(_screen):
+			_screen.call("close_screen")
+		else:
+			get_tree().quit()
+
+
+## Perbarui statistik, motor di panggung, dan titik merah hadiah.
+func _refresh() -> void:
+	var rating := "-" if GameData.total_deliveries == 0 else "%.1f" % GameData.rating()
+	_stats.text = "Dompet Rp %s   •   Level %d   •   Rating %s" % [Hud.rupiah(GameData.money), GameData.level, rating]
+	_showcase.set_equipped(GameData.equipped)
+	_quest_dot.visible = GameData.has_unclaimed()
+
+
+## Buka Garasi Gaya / Quest & Pass sebagai layar penuh di atas menu.
+func _open_screen(screen_class: Variant) -> void:
+	if is_instance_valid(_screen):
+		return
+	_screen = screen_class.new()
+	_screen.connect("closed", _refresh)
+	add_child(_screen)
+
+
+func _make_dot() -> Panel:
+	var dot := Panel.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("e8231a")
+	sb.set_corner_radius_all(12)
+	sb.set_border_width_all(3)
+	sb.border_color = Color.WHITE
+	dot.add_theme_stylebox_override("panel", sb)
+	dot.size = Vector2(24, 24)
+	dot.position = Vector2(244, -8)
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return dot
 
 
 func _build_background() -> void:
@@ -126,56 +172,6 @@ func _build_background() -> void:
 		line.size = Vector2(260 + i * 40, 10)
 		line.position = Vector2(-40 + (i % 3) * 30, 120 + i * 90)
 		add_child(line)
-
-
-## Motor + kurir 3D berputar di panggung bundar.
-func _build_showcase() -> Control:
-	var container := SubViewportContainer.new()
-	container.stretch = true
-	container.custom_minimum_size = Vector2(500, 500)
-	container.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var vp := SubViewport.new()
-	vp.transparent_bg = true
-	vp.own_world_3d = true
-	vp.msaa_3d = Viewport.MSAA_2X
-	container.add_child(vp)
-
-	var stage := MeshInstance3D.new()
-	var disc := CylinderMesh.new()
-	disc.top_radius = 1.6
-	disc.bottom_radius = 1.7
-	disc.height = 0.15
-	stage.mesh = disc
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = UiTheme.CREAM
-	stage.material_override = mat
-	stage.position = Vector3(0, -0.08, 0)
-	vp.add_child(stage)
-
-	_pivot = Node3D.new()
-	_pivot.rotation.y = -0.8
-	vp.add_child(_pivot)
-	_pivot.add_child(load("res://assets/models/motor.glb").instantiate())
-	_pivot.add_child(load("res://assets/models/kurir.glb").instantiate())
-
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-40, 30, 0)
-	sun.light_energy = 1.2
-	vp.add_child(sun)
-	var env := Environment.new()
-	env.background_mode = Environment.BG_CLEAR_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(1, 0.9, 0.8)
-	env.ambient_light_energy = 0.7
-	var we := WorldEnvironment.new()
-	we.environment = env
-	vp.add_child(we)
-
-	var cam := Camera3D.new()
-	cam.transform = Transform3D(Basis(), Vector3(0, 1.7, 3.6)).looking_at(Vector3(0, 0.9, 0))
-	cam.fov = 40
-	vp.add_child(cam)
-	return container
 
 
 func _show_how_to_play() -> void:
