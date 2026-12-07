@@ -16,6 +16,8 @@ var equipped := {}
 static var _painted := {}
 ## Garis tepi kartun, dipakai bersama semua karakter.
 static var outline: ShaderMaterial
+static var _outlined := {}
+const NO_OUTLINE := ["Q_mata", "Q_alis", "Q_mulut", "Q_putih", "Q_pipi"]
 
 var body: Node3D          # motor + aksesoris + kurir (ikut suspensi)
 var rider: Node3D         # badan kurir (condong)
@@ -131,14 +133,27 @@ func idle(delta: float) -> void:
 
 
 ## Pasang garis tepi kartun ke semua mesh di dalam node.
+## Bagian wajah (mata, alis, mulut) sengaja tanpa garis tepi supaya wajah tetap mulus.
 static func add_outline(node: Node) -> void:
 	if outline == null:
 		outline = ShaderMaterial.new()
 		outline.shader = load("res://assets/shaders/garis_tepi.gdshader")
-	for mi in node.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).material_overlay = outline
+	var meshes := node.find_children("*", "MeshInstance3D", true, false)
 	if node is MeshInstance3D:
-		(node as MeshInstance3D).material_overlay = outline
+		meshes.append(node)
+	for mi: MeshInstance3D in meshes:
+		for i in mi.mesh.get_surface_count():
+			var m := mi.get_surface_override_material(i)
+			if m == null:
+				m = mi.mesh.surface_get_material(i)
+			if m == null or NO_OUTLINE.has(m.resource_name):
+				continue
+			var key := m.get_instance_id()
+			if not _outlined.has(key):
+				var copy := m.duplicate() as Material
+				copy.next_pass = outline
+				_outlined[key] = copy
+			mi.set_surface_override_material(i, _outlined[key])
 
 
 ## Ganti warna permukaan yang materialnya terdaftar di Catalog.PAINT.

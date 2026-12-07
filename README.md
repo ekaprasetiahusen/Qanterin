@@ -57,7 +57,7 @@ docs/      Dokumen desain dan aset toko Play Store
 - UI: layar memudar masuk, panel muncul membal, semua tombol membal saat ditekan (otomatis lewat UiTheme), uang di HUD berhitung naik.
 ## Gaya karakter
 
-- Karakter bergaya chibi membulat: kepala besar dengan wajah (mata, alis, pipi, mulut), lengan & kaki kapsul. Helm & topi terbuka di depan supaya wajah terlihat.
+- Karakter bergaya chibi: kepala kotak-membulat dengan wajah rata & mulus (mata, alis, mulut tanpa garis tepi), rambut pendek (kurir, muat di bawah helm) atau jabrik (warga), lengan & kaki kapsul. Helm & topi terbuka di depan supaya wajah terlihat.
 - Tingkat tumpul sudut tiap aset diatur di tabel `gaya` dalam `blender/buat_aset.py` (karakter paling bulat, perabot kota tetap tajam supaya ringan).
 - Garis tepi kartun: `assets/shaders/garis_tepi.gdshader`, dipasang lewat `RiderVisual.add_outline()`.
 - Cek bentuk & wajah dari depan: `godot --path . res://tests/foto_karakter.tscn` (hasil di user://foto_karakter.png).

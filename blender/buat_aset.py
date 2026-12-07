@@ -62,6 +62,8 @@ PALET = {
     "lampu_jalan": "fff2b0",
     "papan_tulis": "2f4a3a",
     "pipi": "ff9a8a",
+    "mata": "1e1e24",
+    "alis": "2a1a10",
     "mulut": "7a2e2e",
     "putih": "ffffff",
 }
@@ -104,18 +106,22 @@ def _smooth(o, sharp_deg=40.0):
     o.data.set_sharp_from_angle(angle=math.radians(sharp_deg))
 
 
-def _bevel(o, size):
-    """Tumpulkan sudut kotak sesuai STYLE, langsung diterapkan ke mesh."""
-    if STYLE["seg"] <= 0 or STYLE["w"] <= 0.0:
-        return
-    width = min(STYLE["w"], min(size) * 0.3)
+def _bevel(o, size, radius=None, segments=None):
+    """Tumpulkan sudut kotak sesuai STYLE (atau radius/segments khusus), langsung diterapkan."""
+    if radius is None:
+        if STYLE["seg"] <= 0 or STYLE["w"] <= 0.0:
+            return
+        width = min(STYLE["w"], min(size) * 0.3)
+        segments = STYLE["seg"]
+    else:
+        width = min(radius, min(size) * 0.48)
     mod = o.modifiers.new("tumpul", "BEVEL")
     mod.width = width
-    mod.segments = STYLE["seg"]
+    mod.segments = segments
     mod.limit_method = "NONE"
     bpy.context.view_layer.objects.active = o
     bpy.ops.object.modifier_apply(modifier=mod.name)
-    _smooth(o, 40.0 if STYLE["seg"] >= 3 else 50.0)
+    _smooth(o, 40.0 if segments >= 3 else 50.0)
 
 
 def _finish(obj, name, material, coll):
@@ -133,6 +139,17 @@ def box(coll, name, size, loc, material, rot=(0, 0, 0)):
     o = bpy.context.active_object
     o.data.transform(Matrix.Diagonal((size[0], size[1], size[2], 1.0)))
     _bevel(o, size)
+    o.location = loc
+    o.rotation_euler = [math.radians(a) for a in rot]
+    return _finish(o, name, material, coll)
+
+
+def rbox(coll, name, size, loc, material, radius, rot=(0, 0, 0), segments=4):
+    """Kotak membulat dengan jari-jari sudut tertentu (kepala, rambut)."""
+    bpy.ops.mesh.primitive_cube_add(size=1.0)
+    o = bpy.context.active_object
+    o.data.transform(Matrix.Diagonal((size[0], size[1], size[2], 1.0)))
+    _bevel(o, size, radius, segments)
     o.location = loc
     o.rotation_euler = [math.radians(a) for a in rot]
     return _finish(o, name, material, coll)
@@ -202,25 +219,52 @@ def dome(coll, name, radius, center, material, scale=(1, 1, 1), keep=None):
     return _finish(o, name, material, coll)
 
 
-def wajah(coll, center, r, hair=True):
-    """Kepala bulat dengan wajah: mata berkilau, alis, pipi merona, mulut senyum kecil."""
+def wajah(coll, center, r, hair="pendek"):
+    """Kepala kotak-membulat (tidak terlalu bundar) dengan wajah rata & mulus:
+    mata, kilau, alis, dan senyum hanya sedikit timbul (tanpa garis tepi di game).
+    r = ukuran kepala (0.17 = kurir). hair: "pendek" (muat di dalam helm) atau "jambul"."""
     cx, cy, cz = center
-    sphere(coll, "kepala", r, center, "kulit", segments=16, rings=10)
-    if hair:
-        sphere(coll, "rambut", r * 1.04, (cx, cy - r * 0.18, cz + r * 0.25), "rambut", scale=(1, 1, 0.85))
-    front = cy + r * 0.93
+    k = r / 0.17
+    rbox(coll, "kepala", (0.29 * k, 0.27 * k, 0.30 * k), center, "kulit", 0.1 * k)
+    front = cy + 0.135 * k
     for side, s in (("k", -1), ("n", 1)):
-        sphere(coll, f"mata_{side}", r * 0.17, (cx + s * r * 0.36, front, cz + r * 0.02), "hitam",
-               scale=(0.85, 0.55, 1.1), segments=8, rings=6)
-        sphere(coll, f"kilau_{side}", r * 0.055, (cx + s * r * 0.36 + r * 0.06, front + r * 0.08, cz + r * 0.1),
-               "putih", segments=6, rings=4)
-        box(coll, f"alis_{side}", (r * 0.3, r * 0.08, r * 0.07), (cx + s * r * 0.38, front - r * 0.08, cz + r * 0.36),
-            "rambut", rot=(0, s * 10, 0))   # ujung luar sedikit turun = wajah ramah
-        sphere(coll, f"pipi_{side}", r * 0.15, (cx + s * r * 0.6, cy + r * 0.75, cz - r * 0.25), "pipi",
-               scale=(1, 0.4, 0.7), segments=8, rings=6)
-    sphere(coll, "mulut", r * 0.16, (cx, front - r * 0.04, cz - r * 0.36), "mulut",
-           scale=(1, 0.4, 0.45), segments=8, rings=6)
+        ex = cx + s * 0.056 * k
+        sphere(coll, f"mata_{side}", 0.028 * k, (ex, front - 0.004 * k, cz), "mata",
+               scale=(0.72, 0.3, 1.05), segments=10, rings=6)
+        sphere(coll, f"kilau_{side}", 0.008 * k, (ex + 0.008 * k, front - 0.0005 * k, cz + 0.011 * k), "putih",
+               scale=(1, 0.35, 1), segments=6, rings=4)
+        rbox(coll, f"alis_{side}", (0.05 * k, 0.012 * k, 0.012 * k), (ex, front - 0.004 * k, cz + 0.05 * k), "alis",
+             0.005 * k, rot=(0, 0, 0), segments=2)   # alis lurus = tenang & ramah
+        sphere(coll, f"telinga_{side}", 0.034 * k, (cx + s * 0.146 * k, cy, cz - 0.005 * k), "kulit",
+               scale=(0.45, 0.8, 1), segments=8, rings=6)
+    sphere(coll, "mulut", 0.02 * k, (cx, front - 0.003 * k, cz - 0.068 * k), "mulut",
+           scale=(1.7, 0.25, 0.4), segments=8, rings=4)
 
+    # Rambut dasar: tudung halus mengikuti kepala (cukup tipis supaya muat di dalam helm & topi).
+    sphere(coll, "rambut", 0.158 * k, (cx, cy - 0.04 * k, cz + 0.04 * k), "rambut", scale=(0.97, 0.97, 0.8),
+           segments=16, rings=10)
+    for side, s in (("k", -1), ("n", 1)):
+        rbox(coll, f"cambang_{side}", (0.025 * k, 0.06 * k, 0.08 * k), (cx + s * 0.142 * k, cy - 0.01 * k, cz + 0.035 * k),
+             "rambut", 0.01 * k, segments=2)
+    if hair == "jambul":
+        # Rambut jabrik modern: ujung-ujung runcing disisir ke depan-atas, sedikit menyamping.
+        rows = (
+            (-0.03, 0.15, -62, (-0.085, -0.028, 0.03, 0.088)),
+            (-0.1, 0.175, -45, (-0.06, 0.0, 0.06)),
+            (-0.18, 0.17, -25, (-0.035, 0.035)),
+        )
+        n = 0
+        for y, z, tilt, xs in rows:
+            for x in xs:
+                pyramid(coll, f"jabrik_{n}", 0.085 * k, 0.15 * k, (cx + x * k, front + y * k, cz + z * k), "rambut")
+                o = coll.objects[f"jabrik_{n}"]
+                o.rotation_euler = (math.radians(tilt), math.radians(x * 120), math.radians(8))
+                n += 1
+    else:
+        # Poni pendek menyamping (muat di bawah helm).
+        for i, x in enumerate((-0.06, 0.0, 0.058)):
+            rbox(coll, f"poni_{i}", (0.07 * k, 0.04 * k, 0.045 * k), (cx + x * k, front - 0.03 * k, cz + (0.085 + i * 0.006) * k),
+                 "rambut", 0.018 * k, rot=(-18, 0, 14), segments=2)
 
 def pyramid(coll, name, radius, depth, loc, material, scale=(1, 1, 1)):
     bpy.ops.mesh.primitive_cone_add(vertices=4, radius1=radius, radius2=0.0, depth=depth)
@@ -382,7 +426,7 @@ def buat_helm_fullface():
 
 def buat_topi():
     c = new_collection("topi")
-    dome(c, "kubah", 0.185, (0, -0.17, 1.8), "cat_helm", keep=lambda x, y, z: z > 0.0)
+    dome(c, "kubah", 0.195, (0, -0.17, 1.8), "cat_helm", keep=lambda x, y, z: z > 0.0)
     box(c, "lidah", (0.26, 0.2, 0.025), (0, 0.05, 1.81), "cat_helm", rot=(-8, 0, 0))
     sphere(c, "kancing", 0.025, (0, -0.17, 1.985), "cat_helm", segments=8, rings=4)
     return c
@@ -475,7 +519,7 @@ def buat_warga_badan():
     box(c, "badan", (0.44, 0.3, 0.56), (0, 0, 0.93), "baju")
     box(c, "celana_atas", (0.4, 0.28, 0.14), (0, 0, 0.67), "biru_celana")
     cylinder(c, "leher", 0.06, 0.1, (0, 0, 1.25), "kulit")
-    wajah(c, (0, 0, 1.47), 0.21)
+    wajah(c, (0, 0, 1.47), 0.21, hair="jambul")
     return c
 
 
