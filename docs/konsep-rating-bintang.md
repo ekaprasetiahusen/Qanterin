@@ -1,6 +1,6 @@
 # Konsep: Rating Bintang Kurir (gaya Play Store)
 
-> Status: **konsep, menunggu persetujuan**. Belum ada kode yang diubah.
+> Status: **konsep v2**. Keputusan 1–3 sudah disetujui (7 Des 2026). Bagian 5 (item reset) menunggu persetujuan. Belum ada kode yang diubah.
 
 ## Kondisi sekarang
 
@@ -67,8 +67,35 @@ Muncul di kartu rating & menu, supaya rating terasa berarti tanpa mengubah kesei
 Save yang sudah ada hanya punya total bintang & jumlah pesanan (tanpa sebaran). Saat pertama kali diperbarui, rating lama tetap dipertahankan:
 sebaran dibuat perkiraan dari rata-rata lama (misal rata-rata 3,7 dari 3 pesanan dibagi ke bintang 4 dan 3), jadi angka rating tidak berubah.
 
+## Keputusan (disetujui)
+
+1. Rating dihitung dari **semua pesanan sejak awal**.
+2. Pesanan telat tetap dihitung **1 bintang**.
+3. **Ulasan terbaru** dan **gelar kurir** dipakai.
+
+---
+
+## 5. Reset rating dengan item dari Garasi Gaya
+
+Item baru di toko, tab baru **"Layanan"** (item sekali pakai, beda dengan skin yang dimiliki selamanya):
+
+| Item | Fungsi | Harga (uang game) |
+|---|---|---|
+| **Kupon Maaf Pelanggan** | Hapus **1 ulasan terburuk** (bintang paling rendah) dari rating | Rp 15.000 |
+| **Paket Mulai Bersih** | **Reset semua rating**: sebaran bintang & ulasan dikosongkan, jadi "Belum ada rating" | Rp 100.000, naik Rp 50.000 tiap kali dipakai (maks. Rp 300.000) |
+
+Aturan:
+- Dibeli lalu **langsung dipakai** (tidak disimpan di tas), dengan dialog konfirmasi:
+  *"Reset rating 3,2 (85 ulasan)? Tidak bisa dibatalkan."*
+- Tombol beli **mati** kalau belum ada ulasan (atau tidak ada ulasan di bawah 5 bintang untuk Kupon Maaf).
+- Yang **tidak** ikut direset: uang, level, upgrade, skin, quest, Pass, dan **total pesanan sepanjang masa** (tetap tampil di kartu sebagai "Total antar: 312").
+- Setelah reset, **gelar kurir** hilang dulu sampai terkumpul lagi 20 ulasan, supaya gelar tetap terasa hasil kerja.
+- Hanya pakai **uang game**, tidak ada versi uang asli (sesuai keputusan sebelumnya: uang asli cuma untuk Pass).
+- Membeli item ini ikut dihitung di quest "Upgrade atau beli 1 item".
+
+Tampilan di kartu Rating Kurir: tombol kecil **"Perbaiki Rating"** yang langsung membuka tab Layanan di Garasi Gaya.
+
 ## Pertanyaan untuk disetujui
 
-1. Rating dari **semua pesanan sejak awal** (saran), atau hanya **100 pesanan terakhir** supaya bisa cepat naik lagi setelah banyak telat?
-2. Pesanan telat tetap dihitung **1 bintang** (saran: ya, seperti pelanggan kecewa)?
-3. Pakai **ulasan terbaru dengan komentar lucu** dan **gelar kurir**? (Saran: ya, keduanya hanya tampilan.)
+1. Dua item (Kupon Maaf Rp 15.000 + Paket Mulai Bersih Rp 100.000 naik bertahap) oke, atau cukup reset total saja?
+2. Harga sudah pas? (Rata-rata pendapatan pemain sekitar Rp 10.000–20.000 per pesanan.)
