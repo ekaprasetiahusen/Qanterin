@@ -50,6 +50,7 @@ const PAINT := {
 	"Q_cat_bodi": "warna",
 	"Q_jaket": "jaket",
 	"Q_cat_helm": "kepala",
+	"Helmet": "kepala",
 	"Q_cat_tas": "tas",
 	"Q_cat_knalpot": "knalpot",
 }
@@ -80,8 +81,8 @@ const ITEMS := {
 	"warna_mint": {"slot": "warna", "name": "Mint", "price": 0, "color": "7fe0c4", "reward": "pass"},
 	"warna_emas": {"slot": "warna", "name": "Emas", "price": 0, "color": "e8b923", "reward": "pass"},
 	# Kepala
-	"helm_kuning": {"slot": "kepala", "name": "Helm Kuning", "price": 0, "model": "pack/helm_terbuka", "color": "ffd21f"},
-	"helm_putih": {"slot": "kepala", "name": "Helm Putih", "price": 15000, "model": "pack/helm_terbuka", "color": "f4f4f4"},
+	"helm_kuning": {"slot": "kepala", "name": "Helm Kuning", "price": 0, "helm_motor": true, "color": "ffd21f"},
+	"helm_putih": {"slot": "kepala", "name": "Helm Putih", "price": 15000, "helm_motor": true, "color": "f4f4f4"},
 	"topi_kurir": {"slot": "kepala", "name": "Topi Kurir", "price": 15000, "model": "pack/topi", "color": "ff7a1a"},
 	"helm_retro": {"slot": "kepala", "name": "Helm Retro", "price": 30000, "model": "pack/helm_klasik", "color": "8a5a3a"},
 	"helm_fullface": {"slot": "kepala", "name": "Helm Full-face", "price": 50000, "model": "pack/helm_full", "color": "2b2b30"},

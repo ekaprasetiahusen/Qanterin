@@ -115,11 +115,17 @@ func apply(p_equipped: Dictionary) -> void:
 	for slot: String in equipped:
 		var item := Catalog.item(String(equipped[slot]))
 		var model := String(item.get("model", ""))
+		if item.get("helm_motor", false):
+			model = "helm/helmet_" + ride.to_lower()
 		if model == "" or slot in ["motor", "kurir", "tas"]:
 			continue   # tas: warna box bawaan motor saja
 		match slot:
 			"kepala":
-				_add(model, head, Vector3.ZERO, colors)
+				var hat := _add(model, head, Vector3.ZERO, colors)
+				if item.get("helm_motor", false):
+					# Konversi ukuran helm meter ke ruang kepala satuan (lebar, tinggi, kedalaman).
+					hat.scale = Vector3.ONE / Vector3(0.21, 0.23, 0.24)
+					hat.position = Vector3(0, 0.06, 0.04)
 			"spion", "kaca", "lampu":
 				if handlebar:
 					if slot == "spion":

@@ -276,10 +276,12 @@ func _test_shop() -> void:
 		mirrors_hidden = mirrors_hidden and not (m as Node3D).visible
 	_check(mirrors_hidden, "spion bawaan diganti spion pilihan")
 	for id: String in Catalog.items_in_slots(["motor", "kurir"]):
-		var eq := {"motor": "motor_matic", "kurir": "kurir_pria"}
+		var eq := {"motor": "motor_matic", "kurir": "kurir_pria", "kepala": "helm_kuning"}
 		eq[Catalog.item(id)["slot"]] = id
 		var one := RiderVisual.new(eq)
 		_check(one.wheels.size() == 2 and one.handlebar != null and one.character != null and one.model_count() >= 4, "%s terpasang" % id)
+		var expected := String(Catalog.item(eq.motor).model).get_file()
+		_check(one.head.get_child(0).scene_file_path == "res://assets/models/helm/helmet_%s.glb" % expected and one.head.find_child("HeadAttach", true, false) != null, "helm pasangan " + expected)
 		one.free()
 	_check(_has_color(rv, Color("e0392b")) and _has_color(rv, Color("2f6fd6")), "warna motor & jaket terpasang")
 	rv.free()
