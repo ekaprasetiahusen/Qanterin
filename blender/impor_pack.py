@@ -104,6 +104,8 @@ RIDE_GROUPS = {"Matic": ["Matic_1", "Matic_2", "Matic_3"],
                "Sport": ["Sport_1", "Sport_2", "Sport_3"]}
 # kaki: (maju dari jok, tinggi pijakan, jarak samping)
 SEAT_FORWARD = 0.1   # kurir duduk 10 cm di depan titik Seat motor (game memakai nilai yang sama)
+POLE_OUT = float(os.environ.get("QANTERIN_POLE_OUT", 0.25))
+POLE_BACK = float(os.environ.get("QANTERIN_POLE_BACK", 0.45))
 FEET = {"Matic": (0.42, 0.42, 0.15), "Bebek": (0.25, 0.36, 0.2), "Sport": (0.1, 0.44, 0.2)}
 
 
@@ -669,7 +671,9 @@ def import_rider(name, path, height, prefix, motors):
             pole = bpy.data.objects.new("pole_" + side, None)
             scene.collection.objects.link(pole)
             sx = 1.0 if wrists[side].x > 0 else -1.0
-            pole.location = wrists[side] + Vector((sx * 0.6, -0.3, -0.5))
+            # siku menekuk ke belakang-bawah & sedikit ke luar (bukan maju ke depan)
+            shoulder = _world_bone(arm, "UpperArm." + side)
+            pole.location = shoulder + Vector((sx * POLE_OUT, -POLE_BACK, -0.45))
             c = arm.pose.bones["LowerArm." + side].constraints.new("IK")
             c.target = t
             c.pole_target = pole
@@ -677,6 +681,19 @@ def import_rider(name, path, height, prefix, motors):
             c.chain_count = 2
             targets += [t, pole]
             iks[side] = t
+        bpy.context.view_layer.update()
+        # pilih sudut pole yang benar-benar membuat siku menunjuk ke pole (ke belakang-bawah)
+        for side in ("L", "R"):
+            c = [k for k in arm.pose.bones["LowerArm." + side].constraints if k.type == "IK"][-1]
+            pole = c.pole_target
+            best = None
+            for ang in range(-180, 180, 15):
+                c.pole_angle = math.radians(ang)
+                bpy.context.view_layer.update()
+                d = (_world_bone(arm, "LowerArm." + side) - pole.matrix_world.translation).length
+                if best is None or d < best[0]:
+                    best = (d, ang)
+            c.pole_angle = math.radians(best[1])
         bpy.context.view_layer.update()
         for _ in range(4):
             for side, t in iks.items():

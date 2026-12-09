@@ -125,13 +125,12 @@ func _go_to_menu() -> void:
 
 # ---------------------------------------------------------------- pesanan
 
-## Jumlah pesanan aktif maksimal: kapasitas tas + 1 (tas lebih besar = pesanan lebih banyak),
-## minimal ikut level (naik tiap 3 level), paling banyak 5.
+## Jumlah pesanan aktif maksimal = kapasitas tas (tas lebih besar = pesanan lebih banyak),
+## supaya semua pesanan selalu bisa diambil & ditandai di peta. Paling banyak 5.
 const MAX_ORDERS := 5
 
 func max_active_orders() -> int:
-	var by_level := 1 + (GameData.level - 1) / 3
-	return clampi(maxi(by_level, GameData.bag_capacity() + 1), 1, MAX_ORDERS)
+	return clampi(GameData.bag_capacity(), 1, MAX_ORDERS)
 
 
 func _tick_orders(delta: float) -> void:

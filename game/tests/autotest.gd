@@ -217,9 +217,9 @@ func _test_orders_and_traffic(motor: Motor) -> void:
 	# Tas besar = pesanan aktif lebih banyak.
 	var bag_before: int = game_data.upgrades["bag"]
 	game_data.upgrades["bag"] = 0
-	_check(main.max_active_orders() == 2, "tas 1: maksimal 2 pesanan")
+	_check(main.max_active_orders() == 1, "tas 1: maksimal 1 pesanan")
 	game_data.upgrades["bag"] = 2
-	_check(main.max_active_orders() == 4, "tas 3: maksimal 4 pesanan")
+	_check(main.max_active_orders() == 3, "tas 3: maksimal 3 pesanan")
 	game_data.upgrades["bag"] = bag_before
 
 	# Anti-macet: aturan siapa mengalah di perempatan.
