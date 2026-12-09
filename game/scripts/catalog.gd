@@ -3,19 +3,22 @@ class_name Catalog
 ## Katalog item kosmetik "Garasi Gaya". Semua item hanya kosmetik (tidak pay-to-win).
 ##
 ## CARA MENAMBAH ITEM BARU:
-##   1. (Opsional) buat model baru di blender/buat_aset.py lalu ekspor .glb.
+##   1. (Opsional) buat model baru di blender/buat_aset.py (aksesoris) atau impor paket lewat
+##      blender/impor_pack.py (motor, karakter), lalu ekspor .glb.
 ##   2. Tambahkan satu baris di ITEMS:
 ##        "id_unik": {"slot": ..., "name": ..., "price": ..., "model": ..., "color": ...},
 ##      - slot   : salah satu kunci SLOTS di bawah.
 ##      - price  : harga uang game. 0 = item awal (langsung dimiliki).
 ##      - model  : nama file di assets/models tanpa .glb ("" = tanpa model).
+##                 Motor: "motor/<jenis>_<n>". Kurir: nama karakter di assets/models/pack/kurir_<nama>.glb.
 ##      - color  : warna hex untuk bagian yang bisa dicat (opsional).
-##      - wheel / wheel_r : khusus motor, model roda & jari-jarinya (roda berputar di game).
+##      - ride   : khusus motor, pose naik motor kurir ("Matic", "Bebek", "Sport").
 ##      - reward : "pass" atau "streak" kalau item tidak dijual, tapi hadiah (opsional).
 ##   3. Kalau item hadiah Pass, daftarkan juga di Quests.PASS_FREE / PASS_PREMIUM.
 
 ## Slot yang bisa dipakai bersamaan. "optional" = boleh dilepas (kosong).
 const SLOTS := {
+	"kurir": {"name": "Kurir", "optional": false},
 	"motor": {"name": "Motor", "optional": false},
 	"warna": {"name": "Warna Motor", "optional": false},
 	"kepala": {"name": "Kepala", "optional": false},
@@ -29,6 +32,7 @@ const SLOTS := {
 
 ## Tab di toko. Satu tab bisa berisi beberapa slot.
 const TABS := [
+	{"name": "Kurir", "slots": ["kurir"]},
 	{"name": "Motor", "slots": ["motor"]},
 	{"name": "Warna", "slots": ["warna"]},
 	{"name": "Kepala", "slots": ["kepala"]},
@@ -41,6 +45,8 @@ const TABS := [
 
 ## Material di model .glb yang warnanya diganti oleh item slot tertentu.
 const PAINT := {
+	"Body": "warna",          # bodi motor (blender/Motorcycle - Des 2026)
+	"Box": "tas",             # box / tas makanan bawaan motor
 	"Q_cat_bodi": "warna",
 	"Q_jaket": "jaket",
 	"Q_cat_helm": "kepala",
@@ -49,10 +55,21 @@ const PAINT := {
 }
 
 const ITEMS := {
-	# Motor (ganti model)
-	"motor_matic": {"slot": "motor", "name": "Matic Qanterin", "price": 0, "model": "motor_matic", "wheel": "roda_standar", "wheel_r": 0.3},
-	"motor_bebek": {"slot": "motor", "name": "Bebek Klasik", "price": 150000, "model": "motor_bebek", "wheel": "roda_bebek", "wheel_r": 0.32},
-	"motor_listrik": {"slot": "motor", "name": "Listrik Neon", "price": 0, "model": "motor_listrik", "wheel": "roda_listrik", "wheel_r": 0.3, "reward": "pass"},
+	# Kurir (karakter yang naik motor)
+	"kurir_pria": {"slot": "kurir", "name": "Kurir Pria", "price": 0, "model": "pria_1"},
+	"kurir_wanita": {"slot": "kurir", "name": "Kurir Wanita", "price": 0, "model": "wanita_1"},
+	"kurir_pirang": {"slot": "kurir", "name": "Kurir Pirang", "price": 30000, "model": "pria_3"},
+	"kurir_kuncir": {"slot": "kurir", "name": "Kurir Kuncir", "price": 30000, "model": "wanita_3"},
+	# Motor (ganti model). Id lama (motor_matic, motor_bebek, motor_listrik) tetap dipakai supaya save lama aman.
+	"motor_matic": {"slot": "motor", "name": "Matic Ojol", "price": 0, "model": "motor/matic_1", "ride": "Matic"},
+	"motor_matic_urban": {"slot": "motor", "name": "Matic Urban", "price": 120000, "model": "motor/matic_2", "ride": "Matic"},
+	"motor_matic_maxi": {"slot": "motor", "name": "Matic Maxi", "price": 250000, "model": "motor/matic_3", "ride": "Matic"},
+	"motor_bebek": {"slot": "motor", "name": "Bebek Ojol", "price": 150000, "model": "motor/bebek_1", "ride": "Bebek"},
+	"motor_bebek_sporty": {"slot": "motor", "name": "Bebek Sporty", "price": 180000, "model": "motor/bebek_2", "ride": "Bebek"},
+	"motor_bebek_retro": {"slot": "motor", "name": "Bebek Retro", "price": 280000, "model": "motor/bebek_3", "ride": "Bebek"},
+	"motor_sport": {"slot": "motor", "name": "Sport Ojol", "price": 220000, "model": "motor/sport_1", "ride": "Sport"},
+	"motor_sport_fairing": {"slot": "motor", "name": "Sport Fairing", "price": 320000, "model": "motor/sport_2", "ride": "Sport"},
+	"motor_listrik": {"slot": "motor", "name": "Sport Racing", "price": 0, "model": "motor/sport_3", "ride": "Sport", "reward": "pass"},
 	# Warna motor
 	"warna_krem": {"slot": "warna", "name": "Krem", "price": 0, "color": "f4efe6"},
 	"warna_merah": {"slot": "warna", "name": "Merah", "price": 20000, "color": "e0392b"},

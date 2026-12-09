@@ -1,6 +1,7 @@
 extends Node3D
 ## Qanterin - permainan utama.
-## Kota 4x4 blok berisi 4 warung, 8 rumah, dan gedung pengisi.
+## Kota 4x4 blok berisi 4 warung, 8 rumah, rumah sakit, bank, dan rumah warga lain.
+## Bangunan dari blender/impor_pack.py (assets/models/pack). Apartemen menyusul bersama kota baru.
 ## Pesanan muncul acak; pemain jemput di warung lalu antar ke rumah sebelum waktu habis.
 ## Uang, level, rating, dan upgrade disimpan lewat autoload GameData.
 
@@ -10,9 +11,9 @@ const ZONE_OFFSET := 9.0       # jarak zona jemput/antar dari pusat blok
 
 const WARUNG_NAMES := ["Warung Bu Sari", "Bakso Mang Ujang", "Sate Pak Kumis", "Kopi Senja"]
 const RUMAH_NAMES := ["Rumah Pak Budi", "Rumah Bu Ani", "Kos Melati", "Rumah Om Joni",
-	"Rumah Kak Rina", "Rumah Mbah Darmi", "Rumah Dek Tono", "Apartemen Cempaka"]
+	"Rumah Kak Rina", "Rumah Mbah Darmi", "Rumah Dek Tono", "Rumah Ci Mei"]
 
-## Peta blok: W = warung, R = rumah, F = gedung pengisi. Baris = z, kolom = x.
+## Peta blok: W = warung, R = rumah, F = gedung pengisi (urut FILLERS). Baris = z, kolom = x.
 const CITY_LAYOUT := [
 	"RRFR",   # z = -45
 	"FWRW",   # z = -15
@@ -20,6 +21,8 @@ const CITY_LAYOUT := [
 	"WFRR",   # z =  45
 ]
 const BLOCK_COORDS := [-45, -15, 15, 45]
+const HOUSES := ["rumah_1", "rumah_2", "rumah_3", "rumah_4", "rumah_5"]
+const FILLERS := ["rumah_sakit", "bank", "rumah_ganda", "rumah_ganda"]
 
 const COLOR_PICKUP := Color(1.0, 0.55, 0.15)
 const COLOR_DROPOFF := Color(0.35, 0.65, 1.0)
@@ -44,6 +47,7 @@ var _zone_to_place := {}
 var _shake := 0.0          # guncangan kamera setelah tabrakan
 var _cam_roll := 0.0
 var _props := {}           # nama model -> daftar Transform3D (digambar dengan MultiMesh)
+var _house_mats := {}      # varian warna atap rumah
 
 
 func _ready() -> void:
@@ -416,6 +420,7 @@ func _build_city() -> void:
 
 	var wi := 0
 	var ri := 0
+	var fi := 0
 	for row in CITY_LAYOUT.size():
 		for col in BLOCK_COORDS.size():
 			var block := Vector2(BLOCK_COORDS[col], BLOCK_COORDS[row])
@@ -429,8 +434,9 @@ func _build_city() -> void:
 					rumahs.append(_build_place(block, false, RUMAH_NAMES[ri], faces_south))
 					ri += 1
 				_:
-					var size := Vector3(_rng.randf_range(12, 18), _rng.randf_range(6, 16), _rng.randf_range(12, 18))
-					_box(Vector3(block.x, size.y / 2.0, block.y), size, Color.from_hsv(_rng.randf(), 0.25, 0.9))
+					_build_filler(block, FILLERS[fi % FILLERS.size()], faces_south)
+					fi += 1
+	_build_traffic_props()
 
 
 ## Jalan dari ubin jalan.glb (8x8 m). Pakai MultiMesh: ratusan ubin, sedikit draw call.
@@ -498,13 +504,8 @@ func _collider(pos: Vector3, size: Vector3) -> void:
 ## Warung atau rumah + zona jemput/antar di sisi jalan yang dihadapinya.
 func _build_place(block: Vector2, is_warung: bool, title: String, faces_south: bool) -> Place:
 	var center := Vector3(block.x, 0, block.y)
-	var model := "res://assets/models/warung.glb" if is_warung else "res://assets/models/rumah.glb"
-	var inst: Node3D = load(model).instantiate()
-	inst.position = center
-	inst.rotation.y = PI if faces_south else 0.0  # model asli menghadap -Z (utara)
-	add_child(inst)
-	var collider := Vector3(10, 4, 9.4) if is_warung else Vector3(9.4, 5, 8.4)
-	_collider(center + Vector3(0, collider.y / 2.0, 0), collider)
+	var inst := _building("toko" if is_warung else _pick(HOUSES), center, PI if faces_south else 0.0)
+	var top := Traffic.model_aabb(inst).end.y
 	_decorate_place(inst.transform, is_warung)
 
 	var place := Place.new()
@@ -517,7 +518,7 @@ func _build_place(block: Vector2, is_warung: bool, title: String, faces_south: b
 	place.label.outline_size = 20
 	place.label.pixel_size = 0.012
 	place.label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	place.label.position = center + Vector3(0, 7.5, 0)
+	place.label.position = center + Vector3(0, top + 1.5, 0)
 	add_child(place.label)
 
 	var zone := Area3D.new()
@@ -554,6 +555,70 @@ func _build_place(block: Vector2, is_warung: bool, title: String, faces_south: b
 	return place
 
 
+## Bangunan dari paket (depan menghadap -Z) + tabrakan seukuran modelnya. Rumah diberi warna atap acak.
+func _building(model: String, pos: Vector3, rot_y: float) -> Node3D:
+	var inst: Node3D = (load("res://assets/models/pack/%s.glb" % model) as PackedScene).instantiate()
+	inst.position = pos
+	inst.rotation.y = rot_y  # model menghadap -Z (utara); PI = menghadap selatan
+	add_child(inst)
+	if model.begins_with("rumah_") and model != "rumah_sakit":
+		var variant := _rng.randi() % 4 + 1
+		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			for i in mi.mesh.get_surface_count():
+				mi.set_surface_override_material(i, _house_mat(mi.mesh.surface_get_material(i), variant))
+	var box := Traffic.model_aabb(inst)
+	var xf := inst.transform
+	_collider(xf * box.get_center(), (xf.basis * box.size).abs())
+	return inst
+
+
+func _house_mat(base: Material, variant: int) -> Material:
+	var key := "%d:%d" % [base.get_instance_id(), variant]
+	if not _house_mats.has(key):
+		var m := base.duplicate() as BaseMaterial3D
+		var tex := "res://assets/textures/pack/housetexture%d.png" % variant
+		if m and ResourceLoader.exists(tex):
+			m.albedo_texture = load(tex)
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_house_mats[key] = m if m else base
+	return _house_mats[key]
+
+
+## Blok pengisi: rumah sakit, bank, atau dua rumah warga berdampingan.
+func _build_filler(block: Vector2, kind: String, faces_south: bool) -> void:
+	var center := Vector3(block.x, 0, block.y)
+	var rot := PI if faces_south else 0.0
+	var front := Vector3(0, 0, 1.0 if faces_south else -1.0)
+	if kind == "rumah_ganda":
+		for side: float in [-1.0, 1.0]:
+			_building(_pick(["rumah_1", "rumah_2", "rumah_3"]), center + Vector3(4.3 * side, 0, 0), rot)
+		return
+	_building(kind, center, rot)
+	# Kerucut lalu lintas di depan gedung besar.
+	for k in 3:
+		_add_prop("pack/kerucut", Transform3D(Basis(), center + front * 9.6 + Vector3(-2.0 + k * 2.0, 0, 0)))
+
+
+## Lampu lalu lintas di tiap perempatan dalam kota (satu per arah datang, di sisi kiri jalan)
+## dan rambu di beberapa sudut.
+func _build_traffic_props() -> void:
+	for gx in range(1, Traffic.GRID.size() - 1):
+		for gz in range(1, Traffic.GRID.size() - 1):
+			var g := Traffic.node_pos(Vector2i(gx, gz))
+			for d: Vector3 in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+				var left := Vector3(d.z, 0, -d.x)
+				var pos := g - d * 6.0 + left * 4.6
+				_add_prop("pack/lampu_lalin", Transform3D(Basis.looking_at(-d, Vector3.UP), pos))
+				_collider(pos + Vector3(0, 1.5, 0), Vector3(0.3, 3.0, 0.3))
+			var sign_pos := g + Vector3(-7.0, 0, 4.6)
+			_add_prop("pack/rambu_1", Transform3D(Basis.looking_at(Vector3.FORWARD, Vector3.UP), sign_pos))
+			_collider(sign_pos + Vector3(0, 1.2, 0), Vector3(0.2, 2.4, 0.2))
+
+
+func _pick(list: Array) -> String:
+	return list[_rng.randi() % list.size()]
+
+
 ## Hiasan di sekitar warung/rumah (koordinat lokal bangunan, depan = -Z).
 func _decorate_place(xf: Transform3D, is_warung: bool) -> void:
 	if is_warung:
@@ -561,7 +626,7 @@ func _decorate_place(xf: Transform3D, is_warung: bool) -> void:
 		_add_prop("pot_tanaman", xf * Transform3D(Basis(), Vector3(4.4, 0, -5.4)))
 		return
 	for side: float in [-1.0, 1.0]:
-		_add_prop("pot_tanaman", xf * Transform3D(Basis(), Vector3(1.7 * side, 0, -5.0)))
+		_add_prop("pot_tanaman", xf * Transform3D(Basis(), Vector3(2.0 * side, 0, -6.3)))
 		# Pagar di sisi kiri/kanan halaman (ruas 2 m diputar searah Z).
 		for k in 6:
 			_add_prop("pagar", xf * Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(8.4 * side, 0, -4.0 + k * 2.0)))
@@ -602,7 +667,7 @@ func _build_props() -> void:
 	_build_street_lamps()
 	for model: String in _props:
 		var list: Array[Transform3D] = _props[model]
-		_multimesh(_mesh_from("res://assets/models/%s.glb" % model), list, model == "tiang_lampu")
+		_multimesh(_mesh_from("res://assets/models/%s.glb" % model), list, model in ["tiang_lampu", "pack/lampu_lalin"])
 
 
 func _build_arrow() -> Node3D:

@@ -1,35 +1,28 @@
-extends Node3D
-## Foto cepat karakter dari depan (untuk memeriksa wajah & bentuk setelah buat_aset.py diubah).
+﻿extends Node3D
+## Foto cepat kurir & warga (untuk memeriksa pose, helm & warna setelah impor_pack.py diubah).
 ## Jalankan: godot --path . res://tests/foto_karakter.tscn  -> user://foto_karakter.png
 
 var frame := 0
 
 
 func _ready() -> void:
-	var rv := RiderVisual.new({"motor": "motor_matic", "warna": "warna_merah", "kepala": "helm_putih",
-		"jaket": "jaket_biru", "tas": "tas_biru"})
-	rv.position = Vector3(-1.2, 0, 0)
-	rv.rotation.y = PI * 0.85
-	add_child(rv)
-	var rv2 := RiderVisual.new({"motor": "motor_bebek", "kepala": "topi_kurir", "jaket": "jaket_hijau"})
-	rv2.position = Vector3(0.4, 0, 0)
-	rv2.rotation.y = PI * 1.1
-	add_child(rv2)
-	var person := Node3D.new()
-	person.add_child((load("res://assets/models/warga_badan.glb") as PackedScene).instantiate())
-	for side: float in [-1.0, 1.0]:
-		var leg: Node3D = (load("res://assets/models/warga_kaki.glb") as PackedScene).instantiate()
-		leg.position = Vector3(0.1 * side, Traffic.HIP_Y, 0)
-		leg.rotation.x = 0.3 * side
-		person.add_child(leg)
-		var arm: Node3D = (load("res://assets/models/warga_lengan.glb") as PackedScene).instantiate()
-		arm.position = Vector3(0.26 * side, Traffic.SHOULDER_Y, 0)
-		arm.rotation.x = -0.3 * side
-		person.add_child(arm)
-	RiderVisual.add_outline(person)
-	person.position = Vector3(1.7, 0, 0.3)
-	person.rotation.y = PI * 0.9
-	add_child(person)
+	var riders := [
+		{"motor": "motor_matic", "warna": "warna_merah", "kepala": "helm_putih", "jaket": "jaket_biru", "tas": "tas_biru", "kurir": "kurir_pria"},
+		{"motor": "motor_bebek_retro", "kepala": "topi_kurir", "jaket": "jaket_hijau", "kurir": "kurir_wanita", "spion": "spion_bulat"},
+		{"motor": "motor_listrik", "warna": "warna_hitam", "kepala": "helm_fullface", "jaket": "jaket_merah", "kurir": "kurir_kuncir"},
+	]
+	for i in riders.size():
+		var rv := RiderVisual.new(riders[i])
+		rv.position = Vector3(-2.4 + i * 2.2, 0, 0)
+		rv.rotation.y = PI * 0.75
+		add_child(rv)
+	var w: Node3D = (load("res://assets/models/pack/warga_wanita_2.glb") as PackedScene).instantiate()
+	w.position = Vector3(3.6, 0, 0.3)
+	w.rotation.y = PI * 0.9
+	add_child(w)
+	RiderVisual.add_outline(w)
+	var ap: AnimationPlayer = w.find_children("*", "AnimationPlayer", true, false)[0]
+	ap.play("Walk")
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-35, 150, 0)
@@ -46,7 +39,7 @@ func _ready() -> void:
 	var cam := Camera3D.new()
 	cam.fov = 35
 	add_child(cam)
-	cam.look_at_from_position(Vector3(0.2, 1.6, 5.2), Vector3(0.2, 1.1, 0))
+	cam.look_at_from_position(Vector3(0.4, 2.0, 7.5) if OS.get_environment("FOTO_DEKAT") == "" else Vector3(-0.2, 1.9, 3.2), Vector3(0.4, 0.9, 0) if OS.get_environment("FOTO_DEKAT") == "" else Vector3(-0.2, 1.4, 0))
 
 
 func _process(_delta: float) -> void:

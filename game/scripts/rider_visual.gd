@@ -1,14 +1,26 @@
 extends Node3D
 class_name RiderVisual
 ## Merakit motor + kurir dari item yang dipakai (lihat Catalog), lalu menganimasikannya:
-## roda berputar, suspensi mengayun, kurir condong saat ngebut/ngerem, kepala menoleh saat belok.
+## roda berputar, setang berbelok, suspensi mengayun, kurir condong saat ngebut/ngerem.
 ## Dipakai di dalam game, di menu utama, di pratinjau Garasi Gaya, dan untuk motor warga.
+##
+## Model dari blender/impor_pack.py:
+##   assets/models/motor/<jenis>_<n>.glb  : <Nama>_Body, _WheelFront, _WheelBack, _Handlebar
+##                                          (anak: _Mirrors, _Grip), _Seat
+##   assets/models/pack/kurir_<nama>.glb  : karakter berpose naik motor (aksi Ride_Matic/Bebek/Sport),
+##                                          titik asalnya = pantat (diletakkan di titik jok)
+##   assets/models/pack/karakter.json     : posisi & ukuran kepala per pose (untuk helm/topi)
 
-## Titik-titik penting (koordinat Godot, motor menghadap -Z).
-const WHEEL_Z := 0.65
-const SEAT := Vector3(0, 0.95, 0.3)       # poros badan kurir (jok)
-const NECK := Vector3(0, 1.62, 0.17)      # poros kepala kurir (leher)
-const RIDER_MODELS := ["kurir"]           # badan kurir (tanpa kepala)
+const SEAT_FORWARD := 0.1                    # sama dengan impor_pack.py
+## Aksesoris lama (spion, kaca, lampu) dibuat untuk motor lama dengan genggaman setang di sini;
+## sekarang digeser ke genggaman setang motor baru.
+const OLD_GRIP := Vector3(0, 1.34, -0.59)
+## Helm/topi lama dibuat di sekitar kepala chibi ini; sekarang diskalakan ke kepala karakter baru.
+const OLD_HEAD := Vector3(0, 1.77, 0.16)
+const OLD_HEAD_WIDTH := 0.34
+const HELMET_FIT := 1.12                     # helm sedikit lebih besar dari kepala (rambut)
+const DEFAULT_MOTOR := "motor_matic"
+const DEFAULT_KURIR := "pria_1"
 
 var equipped := {}
 
@@ -17,22 +29,31 @@ static var _painted := {}
 ## Garis tepi kartun, dipakai bersama semua karakter.
 static var outline: ShaderMaterial
 static var _outlined := {}
-const NO_OUTLINE := ["Q_mata", "Q_alis", "Q_mulut", "Q_putih", "Q_pipi"]
+const NO_OUTLINE := ["Q_mata", "Q_alis", "Q_mulut", "Q_putih", "Q_pipi", "Eyes"]
+static var _char_data := {}
 
 var body: Node3D          # motor + aksesoris + kurir (ikut suspensi)
-var rider: Node3D         # badan kurir (condong)
-var head: Node3D          # kepala + helm/topi (menoleh)
+var rider: Node3D         # kurir (condong), titik asal di jok
+var head: Node3D          # helm/topi (ikut kepala kurir)
+var character: Node3D     # model karakter kurir
+var handlebar: Node3D     # setang (berbelok)
+var anim: AnimationPlayer
 var wheels: Array[Node3D] = []
 var _wheel_r := 0.3
 var _t := 0.0
 var _pitch := 0.0
 var _lean_fwd := 0.0
 var _last_speed := 0.0
+var _ride := "Ride_Matic"
 
 
 func _init(p_equipped: Dictionary = {}) -> void:
 	if not p_equipped.is_empty():
 		apply(p_equipped)
+
+
+func _ready() -> void:
+	_start_pose()
 
 
 func apply(p_equipped: Dictionary) -> void:
@@ -51,37 +72,80 @@ func apply(p_equipped: Dictionary) -> void:
 	body = Node3D.new()
 	body.name = "Body"
 	add_child(body)
+
+	# --- motor
+	var motor_info := Catalog.item(String(equipped.get("motor", "")))
+	if motor_info.is_empty():
+		motor_info = Catalog.item(DEFAULT_MOTOR)
+	var motor := _add(String(motor_info["model"]), body, Vector3.ZERO, colors)
+	for n in motor.find_children("*", "", true, false):
+		var nm := String(n.name)
+		if nm.ends_with("_WheelFront") or nm.ends_with("_WheelBack"):
+			wheels.append(n as Node3D)
+		elif nm.ends_with("_Handlebar"):
+			handlebar = n as Node3D
+	if not wheels.is_empty():
+		_wheel_r = maxf(wheels[0].position.y, 0.1)
+	var seat := _local_pos(motor.find_child("*_Seat", true, false) as Node3D, body)
+
+	# --- kurir
 	rider = Node3D.new()
 	rider.name = "Rider"
-	rider.position = SEAT
+	rider.position = seat + Vector3(0, 0, -SEAT_FORWARD)
 	body.add_child(rider)
+	var who := String(equipped.get("karakter", ""))
+	if who == "":
+		who = String(Catalog.item(String(equipped.get("kurir", ""))).get("model", DEFAULT_KURIR))
+	var ride := String(motor_info.get("ride", "Matic"))
+	_ride = "Ride_" + ride
+	character = _add("pack/kurir_" + who, rider, Vector3.ZERO, colors)
+	var players := character.find_children("*", "AnimationPlayer", true, false)
+	anim = players[0] if not players.is_empty() else null
+	_start_pose()
+
+	# --- helm / topi menempel di kepala
 	head = Node3D.new()
 	head.name = "Head"
-	head.position = NECK - SEAT
 	rider.add_child(head)
+	var info: Dictionary = char_info(who).get(ride, {})
+	if not info.is_empty():
+		var hc := Vector3(info["head"][0], info["head"][1], info["head"][2])
+		var k := float(info["head_size"][0]) * HELMET_FIT / OLD_HEAD_WIDTH
+		head.transform = Transform3D(Basis().scaled(Vector3(k, k, k)), hc - OLD_HEAD * k)
 
-	for model in RIDER_MODELS:
-		_add(model, rider, -SEAT, colors)
-	_add("kurir_kepala", head, -NECK, colors)
-
-	var motor_info := Catalog.item(String(equipped.get("motor", "")))
-	_wheel_r = float(motor_info.get("wheel_r", 0.3))
-	for z in [-WHEEL_Z, WHEEL_Z]:
-		var pivot := Node3D.new()
-		pivot.position = Vector3(0, _wheel_r, z)
-		add_child(pivot)
-		_add(String(motor_info.get("wheel", "roda_standar")), pivot, Vector3.ZERO, colors)
-		wheels.append(pivot)
-
+	# --- item
+	var grip := _local_pos(motor.find_child("*_Grip", true, false) as Node3D, handlebar) if handlebar else OLD_GRIP
 	for slot: String in equipped:
-		var info := Catalog.item(String(equipped[slot]))
-		var model := String(info.get("model", ""))
-		if model == "":
-			continue
-		if slot == "kepala":
-			_add(model, head, -NECK, colors)
-		else:
-			_add(model, body, Vector3.ZERO, colors)
+		var item := Catalog.item(String(equipped[slot]))
+		var model := String(item.get("model", ""))
+		if model == "" or slot in ["motor", "kurir", "tas"]:
+			continue   # tas: warna box bawaan motor saja
+		match slot:
+			"kepala":
+				_add(model, head, Vector3.ZERO, colors)
+			"spion", "kaca", "lampu":
+				if handlebar:
+					if slot == "spion":
+						for m in handlebar.find_children("*_Mirrors", "", true, false):
+							(m as Node3D).visible = false   # ganti spion bawaan
+					_add(model, handlebar, grip - OLD_GRIP, colors)
+			_:
+				_add(model, body, Vector3.ZERO, colors)
+
+
+## Data pose kurir dari karakter.json (posisi & ukuran kepala per jenis motor).
+static func char_info(who: String) -> Dictionary:
+	if _char_data.is_empty():
+		var f := FileAccess.open("res://assets/models/pack/karakter.json", FileAccess.READ)
+		if f:
+			_char_data = JSON.parse_string(f.get_as_text())
+	return _char_data.get(who, {})
+
+
+func _start_pose() -> void:
+	if anim and anim.is_inside_tree() and anim.has_animation(_ride):
+		anim.play(_ride)
+		anim.seek(0.0, true)
 
 
 ## Jumlah bagian model yang terpasang (untuk uji otomatis).
@@ -89,16 +153,32 @@ func model_count() -> int:
 	return find_children("*", "MeshInstance3D", true, false).size()
 
 
-func _add(model: String, parent: Node3D, offset: Vector3, colors: Dictionary) -> void:
+## Posisi node relatif terhadap node leluhurnya (boleh dipanggil sebelum masuk scene tree).
+func _local_pos(node: Node3D, ancestor: Node3D) -> Vector3:
+	if node == null:
+		return Vector3.ZERO
+	var xf := Transform3D()
+	var n: Node = node
+	while n and n != ancestor:
+		if n is Node3D:
+			xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	return xf.origin
+
+
+func _add(model: String, parent: Node3D, offset: Vector3, colors: Dictionary) -> Node3D:
 	var path := "res://assets/models/%s.glb" % model
 	if not ResourceLoader.exists(path):
 		push_warning("Model tidak ada: " + path)
-		return
+		var empty := Node3D.new()
+		parent.add_child(empty)
+		return empty
 	var node: Node3D = (load(path) as PackedScene).instantiate()
 	node.position = offset
 	parent.add_child(node)
 	_paint(node, colors)
 	add_outline(node)
+	return node
 
 
 ## Gerakkan bagian-bagian motor. speed m/s (negatif = mundur), steer -1..1.
@@ -111,29 +191,30 @@ func animate(delta: float, speed: float, steer: float, max_speed := 18.0) -> voi
 	_last_speed = speed
 	for w in wheels:
 		w.rotation.x -= speed / _wheel_r * delta
+	if handlebar:
+		handlebar.rotation.y = lerpf(handlebar.rotation.y, -steer * 0.35, 8.0 * delta)
 	# Suspensi: hidung naik saat gas, turun saat rem, plus getaran jalan.
 	_pitch = lerpf(_pitch, clampf(accel * 0.006, -0.08, 0.06), 6.0 * delta)
 	body.rotation.x = _pitch
 	body.position.y = sin(_t * 17.0) * 0.012 * ratio + absf(sin(_t * 5.3)) * 0.01 * ratio
-	# Kurir condong ke depan saat ngebut, ke belakang saat rem mendadak.
-	_lean_fwd = lerpf(_lean_fwd, -0.1 * ratio - clampf(accel * 0.004, -0.08, 0.08), 5.0 * delta)
+	# Kurir condong sedikit ke depan saat ngebut, ke belakang saat rem mendadak.
+	_lean_fwd = lerpf(_lean_fwd, -0.04 * ratio - clampf(accel * 0.002, -0.04, 0.04), 5.0 * delta)
 	rider.rotation.x = _lean_fwd
-	# Kepala menoleh ke arah belokan.
-	head.rotation.y = lerpf(head.rotation.y, -steer * 0.45, 6.0 * delta)
 
 
-## Gerakan santai saat diam (menu & garasi): kepala melihat-lihat, napas.
+## Gerakan santai saat diam (menu & garasi): napas pelan, setang sedikit bergerak.
 func idle(delta: float) -> void:
 	if body == null:
 		return
 	_t += delta
-	head.rotation.y = sin(_t * 0.7) * 0.35
-	rider.rotation.x = sin(_t * 1.8) * 0.015
+	rider.rotation.x = sin(_t * 1.8) * 0.012
+	if handlebar:
+		handlebar.rotation.y = sin(_t * 0.6) * 0.15
 	body.position.y = 0.0
 
 
 ## Pasang garis tepi kartun ke semua mesh di dalam node.
-## Bagian wajah (mata, alis, mulut) sengaja tanpa garis tepi supaya wajah tetap mulus.
+## Bagian wajah (mata) sengaja tanpa garis tepi supaya wajah tetap bersih.
 static func add_outline(node: Node) -> void:
 	if outline == null:
 		outline = ShaderMaterial.new()

@@ -72,9 +72,14 @@ func _process(_delta: float) -> void:
 			_check(absf(rv.rider.rotation.x) > 0.001, "kurir condong saat ngebut")
 			var swinging := 0
 			for w in main.traffic.walkers:
-				if w.legs.size() == 2 and absf(w.legs[0].rotation.x) > 0.01:
+				if w.anim and w.anim.is_playing() and w.anim.current_animation == "Walk":
 					swinging += 1
-			_check(swinging > 0, "kaki warga melangkah (%d)" % swinging)
+			_check(swinging > 0, "warga berjalan dengan animasi (%d)" % swinging)
+			var spinning := 0
+			for v in main.traffic.vehicles:
+				if not v.wheels.is_empty() and absf(v.wheels[0].rotation.x) > 0.01:
+					spinning += 1
+			_check(spinning > 0, "roda mobil warga berputar (%d)" % spinning)
 			_check(main.camera.fov > 70.5, "sudut kamera melebar saat ngebut (%.1f)" % main.camera.fov)
 			_check(motor.fx.exhaust.emitting, "asap knalpot keluar")
 			var env: Environment = (main.find_children("*", "WorldEnvironment", false, false)[0] as WorldEnvironment).environment
@@ -264,7 +269,18 @@ func _test_shop() -> void:
 	gd.equip("lampu_sorot")
 	gd.equip("motor_bebek")
 	var rv := RiderVisual.new(gd.equipped)
-	_check(rv.wheels.size() == 2 and rv.head.get_child_count() == 2 and rv.model_count() >= 9, "motor dirakit dari roda, badan, kepala & item (%d model)" % rv.model_count())
+	_check(rv.wheels.size() == 2 and rv.handlebar != null and rv.anim != null and rv.head.get_child_count() == 1 and rv.model_count() >= 8,
+		"motor dirakit dari roda, setang, kurir, helm & item (%d model)" % rv.model_count())
+	var mirrors_hidden := true
+	for m in rv.find_children("*_Mirrors", "", true, false):
+		mirrors_hidden = mirrors_hidden and not (m as Node3D).visible
+	_check(mirrors_hidden, "spion bawaan diganti spion pilihan")
+	for id: String in Catalog.items_in_slots(["motor", "kurir"]):
+		var eq := {"motor": "motor_matic", "kurir": "kurir_pria"}
+		eq[Catalog.item(id)["slot"]] = id
+		var one := RiderVisual.new(eq)
+		_check(one.wheels.size() == 2 and one.handlebar != null and one.character != null and one.model_count() >= 4, "%s terpasang" % id)
+		one.free()
 	_check(_has_color(rv, Color("e0392b")) and _has_color(rv, Color("2f6fd6")), "warna motor & jaket terpasang")
 	rv.free()
 	gd.money = 0
@@ -383,7 +399,7 @@ func _test_rating() -> void:
 	_check(gd.reset_count == 1 and gd.review_count() == 0, "data rating tersimpan")
 	# Data contoh untuk screenshot kartu rating.
 	gd.star_counts.assign([0, 3, 2, 6, 18, 41])
-	for r in [[4, "Kos Melati"], [2, "Rumah Om Joni"], [5, "Rumah Pak Budi"], [5, "Apartemen Cempaka"], [5, "Rumah Bu Ani"]]:
+	for r in [[4, "Kos Melati"], [2, "Rumah Om Joni"], [5, "Rumah Pak Budi"], [5, "Rumah Ci Mei"], [5, "Rumah Bu Ani"]]:
 		gd.add_review(r[0], r[1])
 	gd.star_counts.assign([0, 3, 3, 6, 19, 44])
 	gd.save_game()

@@ -1,0 +1,651 @@
+"""
+Impor paket aset Blender (Quaternius, CC0) + motor buatan sendiri ke game Qanterin.
+
+Sumber (bisa diganti lewat variabel lingkungan QANTERIN_PACK):
+    C:/Users/ADMIN/Documents/blender/
+        Animated Men Characters - Feb 2019/     -> karakter pria (kurir & warga)
+        Animated Women Characters - Feb 2019/   -> karakter wanita
+        Buildings pack - Aug 2017/              -> rumah, toko (warung), rumah sakit, bank
+        Public Transport Pack - Feb 2017/       -> bus, bus sekolah, ambulans, lampu lalin, rambu, kerucut
+        Realistic Car Pack - Nov 2018/          -> mobil
+        Motorcycle - Des 2026/GLB/              -> 9 motor kurir (dibuat oleh buat_motor.py di folder itu)
+
+Hasil:
+    game/assets/models/motor/<jenis>_<n>.glb      motor kurir (disalin apa adanya)
+    game/assets/models/pack/<nama>.glb           kendaraan, bangunan, properti, karakter
+    game/assets/models/pack/karakter.json        data pose naik motor (posisi kepala untuk helm)
+    game/assets/textures/pack/*.png              tekstur palet rumah (variasi warna atap)
+
+File asli di folder sumber tidak diubah.
+
+Jalankan dari folder repo:
+    blender -b --factory-startup -P blender/impor_pack.py
+    blender -b --factory-startup -P blender/impor_pack.py -- --cek   (plus gambar cek pose di scratch)
+
+Aturan arah: semua model menghadap +Y Blender (= -Z Godot), berdiri di z = 0, skala nyata (meter).
+"""
+
+import json
+import math
+import os
+import shutil
+import sys
+
+import bpy
+from mathutils import Matrix, Vector
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.environ.get("QANTERIN_PACK", r"C:\Users\ADMIN\Documents\blender")
+OUT = os.path.join(REPO, "game", "assets", "models", "pack")
+OUT_MOTOR = os.path.join(REPO, "game", "assets", "models", "motor")
+OUT_TEX = os.path.join(REPO, "game", "assets", "textures", "pack")
+ARGS = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+CEK = "--cek" in ARGS
+CEK_DIR = os.environ.get("QANTERIN_CEK", os.path.join(REPO, "build_cek"))
+
+MEN = os.path.join(SRC, "Animated Men Characters - Feb 2019", "Blends")
+WOMEN = os.path.join(SRC, "Animated Women Characters - Feb 2019", "Blend")
+BUILD = os.path.join(SRC, "Buildings pack - Aug 2017")
+TRANS = os.path.join(SRC, "Public Transport Pack - Feb 2017", "Blends")
+CARS = os.path.join(SRC, "Realistic Car Pack - Nov 2018", "Blends")
+MOTOR = os.path.join(SRC, "Motorcycle - Des 2026")
+
+# nama: (file, panjang target m, warna bodi bisa diganti?)
+VEHICLES = {
+    "mobil_sedan": (os.path.join(CARS, "NormalCar1.blend"), 4.3, True),
+    "mobil_sedan2": (os.path.join(CARS, "NormalCar2.blend"), 4.3, True),
+    "mobil_suv": (os.path.join(CARS, "SUV.blend"), 4.4, True),
+    "mobil_sport": (os.path.join(CARS, "SportsCar.blend"), 4.3, True),
+    "mobil_sport2": (os.path.join(CARS, "SportsCar2.blend"), 4.3, True),
+    "mobil_taksi": (os.path.join(CARS, "Taxi.blend"), 4.3, False),
+    "bus": (os.path.join(TRANS, "Bus.blend"), 8.0, False),
+    "bus_sekolah": (os.path.join(TRANS, "SchoolBus.blend"), 8.0, False),
+    "ambulans": (os.path.join(TRANS, "Ambulance.blend"), 5.4, False),
+}
+
+# nama: (file, ukuran tapak terbesar m). Bangunan asli menghadap -Y -> diputar 180 derajat.
+# Flat/apartemen sengaja belum dipakai (untuk kota berikutnya).
+BUILDINGS = {
+    "rumah_1": ("House.blend", 9.0),
+    "rumah_2": ("House2.blend", 9.0),
+    "rumah_3": ("House3.blend", 9.0),
+    "rumah_4": ("House4.blend", 10.0),
+    "rumah_5": ("House5.blend", 10.0),
+    "toko": ("Shop.blend", 10.0),
+    "rumah_sakit": ("Hospital.blend", 17.0),
+    "bank": ("Bank.blend", 17.0),
+}
+
+# nama: (file, tinggi target m, putaran Z derajat supaya muka menghadap +Y)
+PROPS = {
+    "lampu_lalin": (os.path.join(TRANS, "TrafficLight.blend"), 3.6, -90),
+    "rambu_1": (os.path.join(TRANS, "TrafficSign1.blend"), 2.6, -90),
+    "rambu_2": (os.path.join(TRANS, "TrafficSign2.blend"), 2.6, -90),
+    "rambu_3": (os.path.join(TRANS, "TrafficSign3.blend"), 2.6, -90),
+    "kerucut": (os.path.join(TRANS, "TrafficCone.blend"), 0.7, 0),
+}
+
+# nama: (file, tinggi badan m, awalan nama aksi)
+CHARACTERS = {
+    "pria_1": (os.path.join(MEN, "Male_Casual.blend"), 1.72, "Man"),
+    "pria_2": (os.path.join(MEN, "Male_LongSleeve.blend"), 1.74, "Man"),
+    "pria_3": (os.path.join(MEN, "Male_Shirt.blend"), 1.70, "Man"),
+    "pria_4": (os.path.join(MEN, "Male_Suit.blend"), 1.72, "Man"),
+    "wanita_1": (os.path.join(WOMEN, "Female_Casual.blend"), 1.64, "Female"),
+    "wanita_2": (os.path.join(WOMEN, "Female_TankTop.blend"), 1.62, "Female"),
+    "wanita_3": (os.path.join(WOMEN, "Female_Dress.blend"), 1.63, "Female"),
+    "wanita_4": (os.path.join(WOMEN, "Female_Alternative.blend"), 1.65, "Female"),
+}
+
+# Pose naik motor per jenis motor: condong badan diatur otomatis supaya tangan sampai setang.
+RIDE_GROUPS = {"Matic": ["Matic_1", "Matic_2", "Matic_3"],
+               "Bebek": ["Bebek_1", "Bebek_2", "Bebek_3"],
+               "Sport": ["Sport_1", "Sport_2", "Sport_3"]}
+# kaki: (maju dari jok, tinggi pijakan, jarak samping)
+SEAT_FORWARD = 0.1   # kurir duduk 10 cm di depan titik Seat motor (game memakai nilai yang sama)
+FEET = {"Matic": (0.42, 0.42, 0.15), "Bebek": (0.25, 0.36, 0.2), "Sport": (0.1, 0.44, 0.2)}
+
+
+# ----------------------------------------------------------------------------- umum
+
+def reset():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def deselect():
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+
+
+def use_action(obj, action):
+    """Pasang aksi (Blender 4.4+ butuh slot aksi juga)."""
+    if obj.animation_data is None:
+        obj.animation_data_create()
+    obj.animation_data.action = action
+    if action is not None and hasattr(obj.animation_data, "action_slot") and len(action.slots):
+        obj.animation_data.action_slot = action.slots[0]
+
+
+def open_blend(path):
+    bpy.ops.wm.open_mainfile(filepath=path)
+    if bpy.context.object and bpy.context.object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    # buang kamera, lampu & objek lain selain mesh/armature
+    for o in list(bpy.data.objects):
+        if o.type not in ("MESH", "ARMATURE"):
+            bpy.data.objects.remove(o, do_unlink=True)
+
+
+def _shader_color(m):
+    """Warna & tekstur dari shader yang benar-benar dipakai (paket lama memakai Diffuse/Emission BSDF,
+    yang tidak dikenali ekspor glTF sehingga tampil putih di Godot)."""
+    nt = m.node_tree if m.use_nodes else None
+    if nt is None:
+        return tuple(m.diffuse_color), None, False
+    outs = [n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"]
+    out = next((n for n in outs if n.is_active_output), outs[0] if outs else None)
+    node = out.inputs["Surface"].links[0].from_node if out and out.inputs["Surface"].links else None
+    while node is not None and node.type in ("MIX_SHADER", "ADD_SHADER"):
+        ls = [l for i in node.inputs if i.type == "SHADER" for l in i.links]
+        node = ls[0].from_node if ls else None
+    if node is None:
+        return tuple(m.diffuse_color), None, False
+    key = "Base Color" if "Base Color" in node.inputs else ("Color" if "Color" in node.inputs else None)
+    if key is None:
+        return tuple(m.diffuse_color), None, False
+    inp = node.inputs[key]
+    image = None
+    if inp.links and inp.links[0].from_node.type == "TEX_IMAGE":
+        img = inp.links[0].from_node.image
+        if img is not None and os.path.exists(bpy.path.abspath(img.filepath, library=img.library)):
+            image = img
+    return tuple(inp.default_value), image, node.type == "EMISSION"
+
+
+def fix_materials(objs):
+    """Ganti semua material jadi Principled BSDF sederhana dengan warna/tekstur aslinya."""
+    done = set()
+    for o in objs:
+        for m in getattr(o.data, "materials", []):
+            if m is None or m.name in done:
+                continue
+            done.add(m.name)
+            col, image, emit = _shader_color(m)
+            m.use_nodes = True
+            nt = m.node_tree
+            nt.nodes.clear()
+            out = nt.nodes.new("ShaderNodeOutputMaterial")
+            bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+            nt.links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
+            bsdf.inputs["Base Color"].default_value = (col[0], col[1], col[2], 1.0)
+            bsdf.inputs["Roughness"].default_value = 0.8
+            if image is not None:
+                tex = nt.nodes.new("ShaderNodeTexImage")
+                tex.image = image
+                tex.interpolation = "Closest"
+                nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+            if emit:
+                bsdf.inputs["Emission Color"].default_value = (col[0], col[1], col[2], 1.0)
+                bsdf.inputs["Emission Strength"].default_value = 1.0
+            m.diffuse_color = (col[0], col[1], col[2], 1.0)
+
+
+def bake_world(o):
+    """Terapkan transform objek ke mesh (objek tanpa parent)."""
+    o.data.transform(o.matrix_world)
+    o.matrix_world = Matrix.Identity(4)
+
+
+def bounds(objs):
+    pts = [o.matrix_world @ v.co for o in objs for v in o.data.vertices]
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return lo, hi
+
+
+def transform_all(objs, m):
+    for o in objs:
+        o.data.transform(m)
+
+
+def export(path, objs, anim=False):
+    deselect()
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    kw = dict(filepath=path, export_format="GLB", use_selection=True, export_yup=True,
+              export_apply=False, export_animations=anim)
+    if anim:
+        kw.update(export_animation_mode="ACTIONS", export_force_sampling=True, export_def_bones=False)
+    bpy.ops.export_scene.gltf(**kw)
+    print("[Impor]", os.path.relpath(path, REPO))
+
+
+def join(objs, name):
+    deselect()
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    if len(objs) > 1:
+        bpy.ops.object.join()
+    o = bpy.context.view_layer.objects.active
+    o.name = name
+    o.data.name = name
+    return o
+
+
+def flat(o):
+    for p in o.data.polygons:
+        p.use_smooth = False
+
+
+# ----------------------------------------------------------------------------- motor
+
+def import_motors():
+    os.makedirs(OUT_MOTOR, exist_ok=True)
+    src = os.path.join(MOTOR, "GLB")
+    for f in sorted(os.listdir(src)):
+        if f.endswith(".glb"):
+            shutil.copyfile(os.path.join(src, f), os.path.join(OUT_MOTOR, f.lower()))
+            print("[Impor] motor", f.lower())
+
+
+def motor_points():
+    """Posisi jok & genggaman setang tiap motor (dari Motorcycles.blend)."""
+    with bpy.data.libraries.load(os.path.join(MOTOR, "Blends", "Motorcycles.blend"), link=False) as (src, dst):
+        dst.objects = [n for n in src.objects if n.endswith("_Seat") or n.endswith("_Grip") or n.endswith("_Handlebar")
+                       or n in sum(RIDE_GROUPS.values(), [])]
+    objs = {o.name: o for o in dst.objects if o}
+    for o in objs.values():
+        bpy.context.scene.collection.objects.link(o)
+    bpy.context.view_layer.update()
+    pts = {}
+    for name in sum(RIDE_GROUPS.values(), []):
+        root = objs[name]
+        rootinv = root.matrix_world.inverted()
+        seat = rootinv @ objs[name + "_Seat"].matrix_world.translation
+        g = objs[name + "_Grip"]
+        grip = rootinv @ g.matrix_world.translation
+        half = g.matrix_world.to_scale().x
+        pts[name] = (seat, grip, half)
+    for o in objs.values():
+        bpy.data.objects.remove(o, do_unlink=True)
+    return pts
+
+
+# ----------------------------------------------------------------------------- kendaraan
+
+def import_vehicle(name, path, length, paint):
+    reset()
+    open_blend(path)
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    for o in meshes:
+        o.parent = None
+    bpy.context.view_layer.update()
+    for o in meshes:
+        bake_world(o)
+    fix_materials(meshes)
+    wheels = [o for o in meshes if "wheel" in o.name.lower()]
+    body = [o for o in meshes if o not in wheels]
+
+    def center(objs):
+        lo, hi = bounds(objs)
+        return (lo + hi) / 2
+
+    front = [o for o in wheels if "front" in o.name.lower()]
+    back = [o for o in wheels if "back" in o.name.lower()]
+    d = center(front) - center(back)
+    ang = math.atan2(d.y, d.x)
+    rot = Matrix.Rotation(math.pi / 2 - ang, 4, "Z")      # arah depan -> +Y
+    transform_all(meshes, rot)
+    lo, hi = bounds(meshes)
+    s = length / (hi.y - lo.y)
+    transform_all(meshes, Matrix.Scale(s, 4))
+    lo, hi = bounds(meshes)
+    c = (lo + hi) / 2
+    transform_all(meshes, Matrix.Translation((-c.x, -c.y, -lo.z)))
+
+    b = join(body, name + "_Body")
+    flat(b)
+    if paint and b.data.materials:
+        m = b.data.materials[0].copy()
+        m.name = "Q_cat_mobil"
+        b.data.materials[0] = m
+    root = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(root)
+    b.parent = root
+    out = [root, b]
+    for i, w in enumerate(sorted(wheels, key=lambda o: o.name)):
+        lo, hi = bounds([w])
+        c = (lo + hi) / 2
+        w.data.transform(Matrix.Translation(-c))
+        w.location = c
+        kind = "Front" if w in front else "Back"
+        w.name = f"{name}_Wheel{kind}{i}"
+        w.parent = root
+        flat(w)
+        out.append(w)
+    export(os.path.join(OUT, name + ".glb"), out)
+
+
+# ----------------------------------------------------------------------------- bangunan & properti
+
+def import_static(name, path, size, rot_deg, by_height=False):
+    reset()
+    open_blend(path)
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    for o in meshes:
+        o.parent = None
+    bpy.context.view_layer.update()
+    for o in meshes:
+        bake_world(o)
+    fix_materials(meshes)
+    transform_all(meshes, Matrix.Rotation(math.radians(rot_deg), 4, "Z"))
+    lo, hi = bounds(meshes)
+    dim = hi - lo
+    s = size / (dim.z if by_height else max(dim.x, dim.y))
+    transform_all(meshes, Matrix.Scale(s, 4))
+    lo, hi = bounds(meshes)
+    c = (lo + hi) / 2
+    transform_all(meshes, Matrix.Translation((-c.x, -c.y, -lo.z)))
+    o = join(meshes, name)
+    flat(o)
+    export(os.path.join(OUT, name + ".glb"), [o])
+    lo, hi = bounds([o])
+    print(f"[Impor]   ukuran {name}: {tuple(round(x, 1) for x in (hi - lo))}")
+
+
+def copy_textures():
+    os.makedirs(OUT_TEX, exist_ok=True)
+    tex = os.path.join(BUILD, "Textures")
+    for f in os.listdir(tex):
+        if f.lower().endswith(".png"):
+            shutil.copyfile(os.path.join(tex, f), os.path.join(OUT_TEX, f.lower()))
+
+
+# ----------------------------------------------------------------------------- karakter
+
+def _armature():
+    return [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+
+
+def _prepare_character(path, height, shirt_name):
+    reset()
+    open_blend(path)
+    arm = _armature()
+    arm.data.pose_position = "POSE"   # beberapa file tersimpan dalam mode Rest Position
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    fix_materials(meshes)
+    for o in meshes:
+        flat(o)
+        for i, m in enumerate(o.data.materials):
+            if m and m.name.split(".")[0] == "Shirt":
+                c = m.copy()
+                c.name = shirt_name
+                o.data.materials[i] = c
+    lo, hi = bounds(meshes)
+    s = height / (hi.z - lo.z)
+    arm.rotation_euler = (0, 0, math.pi)   # muka ke +Y
+    arm.scale = (s, s, s)
+    bpy.context.view_layer.update()
+    return arm, meshes
+
+
+def _keep_actions(arm, prefix, wanted):
+    """Simpan aksi tertentu saja, ganti nama tanpa awalan (Man_Walk -> Walk)."""
+    for a in list(bpy.data.actions):
+        short = a.name.split("_", 1)[1] if a.name.startswith(prefix + "_") else a.name
+        if short in wanted:
+            a.name = short
+            a.use_fake_user = True
+        else:
+            bpy.data.actions.remove(a)
+    if arm.animation_data:
+        use_action(arm, None)
+
+
+def import_walker(name, path, height, prefix):
+    arm, meshes = _prepare_character(path, height, "Q_baju")
+    _keep_actions(arm, prefix, ("Walk", "Idle"))
+    export(os.path.join(OUT, "warga_" + name + ".glb"), [arm] + meshes, anim=True)
+
+
+def _world_bone(arm, bone, tail=False):
+    pb = arm.pose.bones[bone]
+    return arm.matrix_world @ (pb.tail if tail else pb.head)
+
+
+def _head_info(arm, meshes):
+    """Pusat & lebar kepala (verteks yang ikut tulang Head) di dunia, pose sekarang."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in meshes:
+        g = o.vertex_groups.get("Head")
+        if g is None:
+            continue
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        for v_src, v in zip(o.data.vertices, me.vertices):
+            for ge in v_src.groups:
+                if ge.group == g.index and ge.weight > 0.5:
+                    pts.append(ev.matrix_world @ v.co)
+        ev.to_mesh_clear()
+    lo = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return (lo + hi) / 2, hi - lo
+
+
+def _butt(arm, meshes):
+    """Titik terbawah pantat saat duduk (dunia)."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    hips = _world_bone(arm, "Hips")
+    best = None
+    for o in meshes:
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        for v in me.vertices:
+            p = ev.matrix_world @ v.co
+            if abs(p.x - hips.x) < 0.12 and abs(p.y - hips.y) < 0.12 and p.z > hips.z - 0.3:
+                if best is None or p.z < best.z:
+                    best = p.copy()
+        ev.to_mesh_clear()
+    return Vector((hips.x, hips.y, best.z))
+
+
+def _rotate_bone_world(arm, bone, angle, axis=Vector((1, 0, 0))):
+    pb = arm.pose.bones[bone]
+    head = pb.head.copy()   # ruang armature
+    ax = (arm.matrix_world.inverted().to_3x3() @ axis).normalized()
+    r = Matrix.Translation(head) @ Matrix.Rotation(angle, 4, ax) @ Matrix.Translation(-head)
+    pb.matrix = r @ pb.matrix
+    bpy.context.view_layer.update()
+
+
+def _set_bone_world_pos(arm, bone, world):
+    pb = arm.pose.bones[bone]
+    m = pb.matrix.copy()
+    m.translation = arm.matrix_world.inverted() @ world
+    pb.matrix = m
+    bpy.context.view_layer.update()
+
+
+def import_rider(name, path, height, prefix, motors):
+    arm, meshes = _prepare_character(path, height, "Q_jaket")
+    sit = [a for a in bpy.data.actions if a.name == prefix + "_Sitting"][0]
+    if arm.animation_data is None:
+        arm.animation_data_create()
+    scene = bpy.context.scene
+    info = {}
+    made = []
+    # Aksi Sitting dimulai berdiri lalu duduk: cari frame dengan pinggul paling rendah.
+    use_action(arm, sit)
+    sit_frame, low = 0, 1e9
+    for fr in range(0, int(sit.frame_range[1]) + 1, 5):
+        scene.frame_set(fr)
+        z = _world_bone(arm, "Hips").z
+        if z < low:
+            sit_frame, low = fr, z
+    for group, names in RIDE_GROUPS.items():
+        # mulai dari pose duduk bawaan
+        use_action(arm, sit)
+        for pb in arm.pose.bones:
+            pb.matrix_basis = Matrix.Identity(4)
+        scene.frame_set(sit_frame)
+        bpy.context.view_layer.update()
+        # bekukan pose duduk lalu lepas aksinya, supaya pose bisa diubah manual
+        frozen = {pb.name: pb.matrix_basis.copy() for pb in arm.pose.bones}
+        use_action(arm, None)
+        for pb in arm.pose.bones:
+            pb.matrix_basis = frozen[pb.name]
+        bpy.context.view_layer.update()
+        # geser karakter supaya pantat tepat di titik asal (= titik jok motor)
+        arm.location = (0, 0, 0)
+        bpy.context.view_layer.update()
+        butt = _butt(arm, meshes)
+        arm.location = -butt
+        bpy.context.view_layer.update()
+
+        seat = sum((motors[n][0] for n in names), Vector()) / len(names)
+        # kurir duduk sedikit di depan titik jok (lebih dekat ke setang, badan lebih tegak)
+        grip = sum((motors[n][1] for n in names), Vector()) / len(names) - seat - Vector((0, SEAT_FORWARD, 0))
+        half = sum(motors[n][2] for n in names) / len(names)
+        # pergelangan sedikit di belakang genggaman
+        wrists = {"L": None, "R": None}
+        for side in wrists:
+            sx = 1.0 if _world_bone(arm, "UpperArm." + side).x > 0 else -1.0
+            wrists[side] = grip + Vector((sx * half, -0.07, -0.01))
+        reach = (arm.pose.bones["UpperArm.L"].length + arm.pose.bones["LowerArm.L"].length) * arm.scale.x * 0.97
+        # condongkan badan ke depan sampai bahu cukup dekat dengan setang
+        lean = 0.0
+        for step in range(20):
+            far = max((_world_bone(arm, "UpperArm." + s) - wrists[s]).length for s in wrists)
+            if far <= reach:
+                break
+            _rotate_bone_world(arm, "Abdomen", -math.radians(2.5))
+            lean += 2.5
+        # kepala tetap memandang ke depan
+        _rotate_bone_world(arm, "Neck", math.radians(lean * 0.75))
+        # kaki di pijakan
+        fy, fz, fx = FEET[group]
+        for side in ("L", "R"):
+            sx = 1.0 if _world_bone(arm, "UpperLeg." + side).x > 0 else -1.0
+            _set_bone_world_pos(arm, "Foot." + side, Vector((sx * fx, fy - SEAT_FORWARD, fz - seat.z)))
+        # tangan ke setang dengan IK sementara
+        targets = []
+        for side in ("L", "R"):
+            t = bpy.data.objects.new("ik_" + side, None)
+            scene.collection.objects.link(t)
+            t.location = wrists[side]
+            pole = bpy.data.objects.new("pole_" + side, None)
+            scene.collection.objects.link(pole)
+            sx = 1.0 if wrists[side].x > 0 else -1.0
+            pole.location = wrists[side] + Vector((sx * 0.6, -0.3, -0.5))
+            c = arm.pose.bones["LowerArm." + side].constraints.new("IK")
+            c.target = t
+            c.pole_target = pole
+            c.pole_angle = math.radians(-90 if sx > 0 else -90)
+            c.chain_count = 2
+            targets += [t, pole]
+        bpy.context.view_layer.update()
+
+        # bakar pose jadi aksi satu frame
+        bpy.context.view_layer.objects.active = arm
+        deselect()
+        arm.select_set(True)
+        bpy.ops.object.mode_set(mode="POSE")
+        bpy.ops.pose.select_all(action="SELECT")
+        bpy.ops.nla.bake(frame_start=0, frame_end=1, only_selected=False, visual_keying=True,
+                         clear_constraints=False, use_current_action=False, bake_types={"POSE"})
+        bpy.ops.object.mode_set(mode="OBJECT")
+        act = arm.animation_data.action
+        act.name = "Ride_" + group
+        act.use_fake_user = True
+        made.append(act)
+        for side in ("L", "R"):
+            pb = arm.pose.bones["LowerArm." + side]
+            for c in list(pb.constraints):
+                if c.type == "IK" and c.target and c.target.name.startswith("ik_"):
+                    pb.constraints.remove(c)
+        bpy.context.view_layer.update()
+        hc, hs = _head_info(arm, meshes)
+        if CEK:
+            _cek_render(name, group, arm, names[0], seat)
+        for t in targets:
+            bpy.data.objects.remove(t, do_unlink=True)
+        # Godot: (x, y, z) Blender -> (x, z, -y)
+        info[group] = {"head": [hc.x, hc.z, -hc.y], "head_size": [hs.x, hs.z, hs.y], "lean": lean}
+        print(f"[Impor]   {name} {group}: condong {lean:.1f} derajat")
+
+    for a in list(bpy.data.actions):
+        if a not in made:
+            bpy.data.actions.remove(a)
+    use_action(arm, made[0])
+    arm.location = (0, 0, 0)   # Godot menaruh karakter di titik jok; pantat = titik asal lewat aksi
+    # pose sudah dibakar relatif ke lokasi armature saat itu (= -butt): kembalikan offset itu
+    arm.location = -butt
+    export(os.path.join(OUT, "kurir_" + name + ".glb"), [arm] + meshes, anim=True)
+    return info
+
+
+def _cek_render(name, group, arm, motor_name, seat):
+    os.makedirs(CEK_DIR, exist_ok=True)
+    scene = bpy.context.scene
+    path = os.path.join(MOTOR, "GLB", motor_name + ".glb")
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=path)
+    new = [o for o in bpy.data.objects if o not in before]
+    for o in new:
+        if o.parent is None:
+            o.location -= seat
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+    scene.collection.objects.link(cam)
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = 2.6
+    for view, loc in (("samping", Vector((3.5, 0.1, 0.0))), ("serong", Vector((2.5, 2.2, 0.8)))):
+        cam.location = loc
+        cam.rotation_euler = (Vector((0, 0.1, -0.1)) - loc).to_track_quat("-Z", "Y").to_euler()
+        scene.camera = cam
+        scene.render.engine = "BLENDER_WORKBENCH"
+        scene.display.shading.color_type = "MATERIAL"
+        scene.render.resolution_x = scene.render.resolution_y = 500
+        scene.render.filepath = os.path.join(CEK_DIR, f"{name}_{group}_{view}.png")
+        bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(cam, do_unlink=True)
+    for o in new:
+        bpy.data.objects.remove(o, do_unlink=True)
+
+
+# ----------------------------------------------------------------------------- utama
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    only = [a for a in ARGS if not a.startswith("--")]
+
+    def want(part):
+        return not only or part in only
+
+    if want("motor"):
+        import_motors()
+    if want("kendaraan"):
+        for name, (path, length, paint) in VEHICLES.items():
+            import_vehicle(name, path, length, paint)
+    if want("bangunan"):
+        for name, (f, size) in BUILDINGS.items():
+            import_static(name, os.path.join(BUILD, "Blends", f), size, 180)
+        copy_textures()
+    if want("properti"):
+        for name, (path, h, rot) in PROPS.items():
+            import_static(name, path, h, rot, by_height=True)
+    if want("karakter"):
+        reset()
+        motors = motor_points()
+        data = {}
+        for name, (path, h, prefix) in CHARACTERS.items():
+            import_walker(name, path, h, prefix)
+            data[name] = import_rider(name, path, h, prefix, motors)
+        with open(os.path.join(OUT, "karakter.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=1)
+    print("[Impor] selesai")
+
+
+main()

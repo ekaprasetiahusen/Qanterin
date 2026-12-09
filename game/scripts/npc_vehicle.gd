@@ -5,13 +5,15 @@ class_name NpcVehicle
 ## Anti-macet: hanya mengantre di belakang kendaraan searah, mengalah ke kendaraan yang sudah
 ## di dalam perempatan, dan kalau tertahan terlalu lama jalan pelan menembus kendaraan lain.
 
-const LOOK_AHEAD := 7.5
+const LOOK_AHEAD := 5.5     # jarak pandang dari bumper depan
 const HALF_WIDTH := 1.6
 const STUCK_LIMIT := 3.0     # detik diam sebelum memaksa jalan
 const NUDGE_TIME := 2.0      # lama mengabaikan kendaraan lain saat memaksa jalan
 
 var traffic: Traffic
 var rider_visual: RiderVisual   # hanya motor warga
+var wheels: Array[Node3D] = []  # roda mobil/bus (berputar)
+var length := 4.0               # panjang kendaraan (m)
 var max_speed := 7.0
 var speed := 0.0
 var _from: Vector2i
@@ -66,6 +68,8 @@ func _physics_process(delta: float) -> void:
 
 	if rider_visual:
 		rider_visual.animate(delta, speed, 0.0, max_speed)
+	for w in wheels:
+		w.rotation.x -= speed / maxf(w.position.y, 0.2) * delta
 	var move_dir := to_target.normalized()
 	global_position += move_dir * minf(speed * delta, to_target.length())
 	if speed > 0.1:
@@ -100,7 +104,7 @@ func _blocked(forward: Vector3) -> int:
 			continue
 		var rel := o.global_position - global_position
 		var ahead := rel.dot(forward)
-		if ahead <= 0.5 or ahead >= LOOK_AHEAD or absf(rel.dot(right)) >= HALF_WIDTH:
+		if ahead <= 0.5 or ahead >= length * 0.5 + LOOK_AHEAD or absf(rel.dot(right)) >= HALF_WIDTH:
 			continue
 		if not (o is NpcVehicle):
 			return 2   # pemain & pejalan kaki selalu didahulukan

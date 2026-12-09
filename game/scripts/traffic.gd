@@ -10,19 +10,25 @@ const LANE := 2.0           # jarak lajur dari garis tengah jalan
 const STOP_LINE := 6.0      # titik keluar/masuk perempatan
 const SIDEWALK := 10.0      # jarak trotoar dari pusat blok
 const VIEW_RANGE := 70.0    # NPC lebih jauh dari ini tidak digambar (hemat HP)
-const HIP_Y := 0.62         # pinggul warga chibi (lihat blender/buat_aset.py)
-const SHOULDER_Y := 1.15    # bahu warga chibi
 
 ## Batas NPC per pengaturan "traffic": 0 = Sepi, 1 = Normal, 2 = Ramai.
 const MAX_VEHICLES := [4, 7, 10]
 const MAX_WALKERS := [6, 10, 14]
 
-## Jenis kendaraan: model, ukuran tabrakan (x, y, z), kecepatan (m/s).
+## Jenis kendaraan (model dari blender/impor_pack.py di assets/models/pack), dipilih acak dari
+## "models"; ukuran tabrakan dihitung dari model. Kecepatan dalam m/s.
 const VEHICLE_TYPES := [
-	{"kind": "mobil", "size": Vector3(1.8, 1.7, 3.7), "speed": 7.0},
-	{"kind": "angkot", "size": Vector3(1.8, 2.2, 4.3), "speed": 6.0},
-	{"kind": "motor", "size": Vector3(0.8, 1.6, 1.9), "speed": 8.0},
+	{"kind": "mobil", "models": ["mobil_sedan", "mobil_sedan2", "mobil_suv", "mobil_sport", "mobil_sport2"], "speed": 7.5},
+	{"kind": "motor", "speed": 8.0},
+	{"kind": "mobil", "models": ["mobil_taksi", "mobil_sedan", "mobil_suv"], "speed": 7.0},
+	{"kind": "bus", "models": ["bus", "bus_sekolah"], "speed": 5.5},
+	{"kind": "motor", "speed": 8.0},
+	{"kind": "mobil", "models": ["mobil_sedan2", "mobil_sport", "ambulans"], "speed": 7.5},
 ]
+## Karakter warga (assets/models/pack/warga_<nama>.glb & kurir_<nama>.glb).
+const PEOPLE := ["pria_1", "pria_2", "pria_3", "pria_4", "wanita_1", "wanita_2", "wanita_3", "wanita_4"]
+const CITIZEN_MOTORS := ["motor_matic", "motor_matic_urban", "motor_matic_maxi", "motor_bebek",
+	"motor_bebek_sporty", "motor_bebek_retro", "motor_sport", "motor_sport_fairing"]
 const CAR_COLORS := ["e0392b", "2f6fd6", "f4f4f4", "2b2b30", "3aa856", "ffd21f", "8a5a3a", "ff7fb4"]
 const SHIRT_COLORS := ["3aa856", "2f6fd6", "e0392b", "ffd21f", "7b4dd6", "f4f4f4", "ff7a1a", "2ec4b6"]
 
@@ -111,10 +117,16 @@ func _spawn_vehicle(type: Dictionary) -> void:
 		var v := NpcVehicle.new()
 		v.traffic = self
 		v.max_speed = float(type["speed"]) * _rng.randf_range(0.85, 1.1)
-		var visual := _vehicle_visual(String(type["kind"]))
+		var visual := _vehicle_visual(type)
 		v.add_child(visual)
 		v.rider_visual = visual as RiderVisual
-		_add_shape(v, type["size"])
+		var box := AABB(Vector3(-0.4, 0, -1.0), Vector3(0.8, 1.6, 2.0))   # motor
+		if not visual is RiderVisual:
+			box = Traffic.model_aabb(visual)
+			for n in visual.find_children("*Wheel*", "Node3D", true, false):
+				v.wheels.append(n as Node3D)
+		v.length = box.size.z
+		_add_shape(v, box.size, box.get_center())
 		add_child(v)
 		v.start(a, b, pos)
 		vehicles.append(v)
@@ -128,20 +140,13 @@ func _spawn_walker(with_cart: bool) -> void:
 	w.corner = _rng.randi() % 4
 	w.direction = 1 if _rng.randf() < 0.5 else -1
 	w.speed = _rng.randf_range(1.1, 1.6) * (0.7 if with_cart else 1.0)
-	# Warga dirakit dari badan + 2 kaki + 2 lengan supaya bisa melangkah & mengayun tangan.
+	# Warga: karakter beranimasi (Walk/Idle) dengan warna baju acak.
 	var paint := {"Q_baju": SHIRT_COLORS[_rng.randi() % SHIRT_COLORS.size()]}
-	var person := Node3D.new()
-	person.add_child(_instance("warga_badan", paint))
-	for side: float in [-1.0, 1.0]:
-		var leg := _instance("warga_kaki", paint)
-		leg.position = Vector3(0.1 * side, HIP_Y, 0)
-		person.add_child(leg)
-		w.legs.append(leg)
-		var arm := _instance("warga_lengan", paint)
-		arm.position = Vector3(0.26 * side, SHOULDER_Y, 0)
-		person.add_child(arm)
-		w.arms.append(arm)
+	var person := _instance("pack/warga_" + _pick(PEOPLE), paint)
 	RiderVisual.add_outline(person)
+	var players := person.find_children("*", "AnimationPlayer", true, false)
+	if not players.is_empty():
+		w.anim = players[0]
 	w.add_child(person)
 	w.body_visual = person
 	w.carrying = with_cart
@@ -158,21 +163,39 @@ func _spawn_walker(with_cart: bool) -> void:
 	walkers.append(w)
 
 
-func _vehicle_visual(kind: String) -> Node3D:
+func _vehicle_visual(type: Dictionary) -> Node3D:
 	var color: String = CAR_COLORS[_rng.randi() % CAR_COLORS.size()]
-	if kind != "motor":
-		return _instance(kind, {"Q_cat_mobil": color})
-	# Motor warga: dirakit dari item katalog acak (tanpa tas antar), roda ikut berputar.
+	if String(type["kind"]) != "motor":
+		return _instance("pack/" + _pick(type["models"]), {"Q_cat_mobil": color})
+	# Motor warga: motor & karakter acak, roda ikut berputar.
 	var eq := {
-		"motor": "motor_bebek" if _rng.randf() < 0.5 else "motor_matic",
+		"motor": _pick(CITIZEN_MOTORS),
+		"karakter": _pick(PEOPLE),
 		"warna": _pick(["warna_merah", "warna_biru", "warna_hijau", "warna_hitam", "warna_krem", "warna_pink"]),
 		"kepala": _pick(["helm_putih", "helm_kuning", "helm_fullface", "helm_retro"]),
 		"jaket": _pick(["jaket_merah", "jaket_biru", "jaket_hijau", "jaket_hitam"]),
-		"spion": _pick(["spion_bulat", "spion_kotak"]),
+		"tas": _pick(["tas_oranye", "tas_biru", "tas_termos"]),
 	}
 	var rv := RiderVisual.new(eq)
 	_prepare(rv, {})
 	return rv
+
+
+## Kotak pembungkus semua mesh di dalam node (koordinat lokal node).
+static func model_aabb(node: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D()
+		var n: Node = mi
+		while n and n != node:
+			if n is Node3D:
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var b := xf * mi.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return box
 
 
 func _pick(list: Array) -> String:
