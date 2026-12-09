@@ -30,6 +30,8 @@ func _check(cond: bool, what: String) -> void:
 
 
 func _shot(name: String) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var img := get_viewport().get_texture().get_image()
 	var path := OS.get_user_data_dir().path_join(name + ".png")
 	img.save_png(path)
@@ -94,14 +96,32 @@ func _process(_delta: float) -> void:
 		80:
 			_check(main.current_place == order.pickup, "masuk zona warung")
 			_check(main.hud.controls.action_text == "AMBIL", "tombol AMBIL muncul")
-			main._on_action()
+			_shot("ambil")
+			var controls: TouchControls = main.hud.controls
+			var calls := [0]
+			controls.action_pressed.connect(func(): calls[0] += 1)
+			_touch(controls, 3, controls.action_rect().get_center(), true)
+			_touch(controls, 3, controls.action_rect().get_center(), true)
+			_touch(controls, 3, controls.action_rect().get_center(), false)
+			_check(calls[0] == 1, "satu ketukan hanya satu aksi")
+			_touch(controls, 0, controls.joy_base() + Vector2.RIGHT * 70, true)
+			_touch(controls, 1, controls.gas_rect().get_center(), true)
+			_check(motor.gas_pressed and motor.steer_input > 0, "gas dan kemudi bersamaan")
+			_touch(controls, 1, Vector2.ZERO, false)
+			_touch(controls, 2, controls.brake_rect().get_center(), true)
+			_check(not motor.gas_pressed and motor.brake_pressed, "gas lepas dan rem ditekan")
+			_touch(controls, 2, Vector2.ZERO, false, true)
+			_check(not motor.brake_pressed, "pembatalan sentuh melepas rem")
+			controls.release_all()
 			_check(order.picked, "pesanan diambil")
 		90:
 			motor.global_position = order.dropoff.pos() + Vector3(0, 0.3, 0)
 		105:
 			_check(main.hud.controls.action_text == "ANTAR", "tombol ANTAR muncul")
 			_check(motor.fx.steam.emitting, "uap makanan keluar dari tas")
-			main._on_action()
+			_shot("antar")
+			_touch(main.hud.controls, 3, main.hud.controls.action_rect().get_center(), true)
+			_touch(main.hud.controls, 3, Vector2.ZERO, false)
 			_check(not main.orders.has(order), "pesanan selesai diantar")
 			_check(game_data.money > 0, "dapat uang Rp %d" % game_data.money)
 			_check(FileAccess.file_exists("user://save.json"), "progres tersimpan")
@@ -251,7 +271,30 @@ func _test_orders_and_traffic(motor: Motor) -> void:
 	b.set_physics_process(true)
 
 
+func _touch(controls: TouchControls, id: int, pos: Vector2, down: bool, cancel := false) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = id
+	event.position = pos
+	event.pressed = down
+	event.canceled = cancel
+	controls._input(event)
+
+
 func _test_shop() -> void:
+	_check(GameData.owns("helm_matic_1"), "helm motor awal gratis")
+	_check(not GameData.buy_item("motor_matic_maxi") and not GameData.owns("helm_matic_3"), "pembelian gagal tanpa bonus")
+	GameData.money = 35000
+	_check(GameData.buy_item("helm_matic_2") and GameData.money == 0, "beli helm tanpa motor")
+	GameData.money = 120000
+	_check(GameData.buy_item("motor_matic_urban") and GameData.money == 0 and GameData.owned.count("helm_matic_2") == 1 and GameData.equipped.kepala == "helm_matic_2", "bonus tanpa duplikasi atau perubahan helm")
+	GameData.grant_item("motor_listrik")
+	_check(GameData.owns("helm_sport_3"), "bonus motor hadiah")
+	GameData.owned.erase("helm_sport_3")
+	GameData.save_game()
+	GameData.load_game()
+	GameData.load_game()
+	_check(GameData.owned.count("helm_sport_3") == 1 and GameData.money == 0 and GameData.equipped.kepala == "helm_matic_2", "migrasi save lama idempoten")
+	GameData.reset_progress()
 	var gd := game_data
 	_check(gd.owns("motor_matic") and gd.equipped["motor"] == "motor_matic", "item awal dimiliki & dipakai")
 	gd.money = 400000
@@ -278,9 +321,13 @@ func _test_shop() -> void:
 	for id: String in Catalog.items_in_slots(["motor", "kurir"]):
 		var eq := {"motor": "motor_matic", "kurir": "kurir_pria", "kepala": "helm_kuning"}
 		eq[Catalog.item(id)["slot"]] = id
+		eq.kepala = Catalog.item(eq.motor).bonus_helm
 		var one := RiderVisual.new(eq)
 		_check(one.wheels.size() == 2 and one.handlebar != null and one.character != null and one.model_count() >= 4, "%s terpasang" % id)
 		var expected := String(Catalog.item(eq.motor).model).get_file()
+		if Catalog.item(id).slot == "motor":
+			gd.grant_item(id)
+			_check(gd.owns(Catalog.item(id).bonus_helm), "hak kepemilikan helm " + expected)
 		_check(one.head.get_child(0).scene_file_path == "res://assets/models/helm/helmet_%s.glb" % expected and one.head.find_child("HeadAttach", true, false) != null, "helm pasangan " + expected)
 		one.free()
 	_check(_has_color(rv, Color("e0392b")) and _has_color(rv, Color("2f6fd6")), "warna motor & jaket terpasang")

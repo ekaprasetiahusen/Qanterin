@@ -103,7 +103,6 @@ RIDE_GROUPS = {"Matic": ["Matic_1", "Matic_2", "Matic_3"],
                "Bebek": ["Bebek_1", "Bebek_2", "Bebek_3"],
                "Sport": ["Sport_1", "Sport_2", "Sport_3"]}
 # kaki: (maju dari jok, tinggi pijakan, jarak samping)
-SEAT_FORWARD = 0.1   # kurir duduk 10 cm di depan titik Seat motor (game memakai nilai yang sama)
 POLE_OUT = float(os.environ.get("QANTERIN_POLE_OUT", 0.25))
 POLE_BACK = float(os.environ.get("QANTERIN_POLE_BACK", 0.45))
 FEET = {"Matic": (0.42, 0.42, 0.15), "Bebek": (0.25, 0.36, 0.2), "Sport": (0.1, 0.44, 0.2)}
@@ -256,7 +255,7 @@ def import_motors():
 def motor_points():
     """Posisi jok & genggaman setang tiap motor (dari Motorcycles.blend)."""
     with bpy.data.libraries.load(os.path.join(MOTOR, "Blends", "Motorcycles.blend"), link=False) as (src, dst):
-        dst.objects = [n for n in src.objects if n.endswith("_Seat") or n.endswith("_Grip") or n.endswith("_Handlebar")
+        dst.objects = [n for n in src.objects if n.endswith("_Seat") or n.endswith("_Grip") or n.endswith("_Handlebar") or n.endswith("_Body")
                        or n in sum(RIDE_GROUPS.values(), [])]
     objs = {o.name: o for o in dst.objects if o}
     for o in objs.values():
@@ -270,7 +269,14 @@ def motor_points():
         g = objs[name + "_Grip"]
         grip = rootinv @ g.matrix_world.translation
         half = g.matrix_world.to_scale().x
-        pts[name] = (seat, grip, half)
+        # Ukur permukaan mesh tepat di bawah penanda pengemudi, termasuk jok bertingkat.
+        body = objs[name + "_Body"]
+        probe = body.matrix_world.inverted() @ (root.matrix_world @ (seat + Vector((0, 0, 0.3))))
+        hit, point, _, _ = body.ray_cast(probe, Vector((0, 0, -1)))
+        if not hit:
+            raise ValueError("Permukaan jok tidak ditemukan: " + name)
+        surface = rootinv @ (body.matrix_world @ point)
+        pts[name] = (surface, grip, half, surface.z - seat.z)
     for o in objs.values():
         bpy.data.objects.remove(o, do_unlink=True)
     return pts
@@ -448,7 +454,9 @@ def _butt(arm, meshes):
         me = ev.to_mesh()
         for v in me.vertices:
             p = ev.matrix_world @ v.co
-            if abs(p.x - hips.x) < 0.12 and abs(p.y - hips.y) < 0.12 and p.z > hips.z - 0.3:
+            weights = sum(g.weight for g in o.data.vertices[v.index].groups
+                          if o.vertex_groups[g.group].name in ("Hips", "UpperLeg.L", "UpperLeg.R"))
+            if weights > 0.5 and abs(p.x - hips.x) < 0.12 and abs(p.y - hips.y) < 0.12 and p.z > hips.z - 0.3:
                 if best is None or p.z < best.z:
                     best = p.copy()
         ev.to_mesh_clear()
@@ -464,12 +472,29 @@ def _rotate_bone_world(arm, bone, angle, axis=Vector((1, 0, 0))):
     bpy.context.view_layer.update()
 
 
-def _set_bone_world_pos(arm, bone, world):
-    pb = arm.pose.bones[bone]
-    m = pb.matrix.copy()
-    m.translation = arm.matrix_world.inverted() @ world
-    pb.matrix = m
-    bpy.context.view_layer.update()
+def pose_leg(arm, side, ankle):
+    """Tekuk lutut ke depan/luar dengan panjang paha dan betis asli."""
+    thigh = "UpperLeg." + side
+    shin = "LowerLeg." + side
+    foot = "Foot." + side
+    hip = _world_bone(arm, thigh)
+    knee = _world_bone(arm, shin)
+    end = _world_bone(arm, foot)
+    upper, lower = (knee - hip).length, (end - knee).length
+    axis = (ankle - hip).normalized()
+    reach = min((ankle - hip).length, upper + lower - 0.001)
+    along = (upper * upper - lower * lower + reach * reach) / (2 * reach)
+    pole = Vector((0.45 if hip.x > 0 else -0.45, 1, 0))
+    bend = (pole - axis * pole.dot(axis)).normalized()
+    target_knee = hip + axis * along + bend * math.sqrt(max(0, upper * upper - along * along))
+    for bone, child, target in ((thigh, shin, target_knee), (shin, foot, hip + axis * reach)):
+        pb = arm.pose.bones[bone]
+        pivot = pb.head.copy()
+        old = arm.pose.bones[child].head - pivot
+        new = arm.matrix_world.inverted() @ target - pivot
+        rot = old.rotation_difference(new).to_matrix().to_4x4()
+        pb.matrix = Matrix.Translation(pivot) @ rot @ Matrix.Translation(-pivot) @ pb.matrix
+        bpy.context.view_layer.update()
 
 
 ARM_BONES = ("Shoulder", "UpperArm", "LowerArm")
@@ -637,8 +662,8 @@ def import_rider(name, path, height, prefix, motors):
         bpy.context.view_layer.update()
 
         seat = sum((motors[n][0] for n in names), Vector()) / len(names)
-        # kurir duduk sedikit di depan titik jok (lebih dekat ke setang, badan lebih tegak)
-        grip = sum((motors[n][1] for n in names), Vector()) / len(names) - seat - Vector((0, SEAT_FORWARD, 0))
+        # Target IK relatif terhadap titik kontak pada jok pengemudi.
+        grip = sum((motors[n][1] for n in names), Vector()) / len(names) - seat
         half = sum(motors[n][2] for n in names) / len(names)
         # pergelangan sedikit di belakang genggaman
         wrists = {"L": None, "R": None}
@@ -660,7 +685,7 @@ def import_rider(name, path, height, prefix, motors):
         fy, fz, fx = FEET[group]
         for side in ("L", "R"):
             sx = 1.0 if _world_bone(arm, "UpperLeg." + side).x > 0 else -1.0
-            _set_bone_world_pos(arm, "Foot." + side, Vector((sx * fx, fy - SEAT_FORWARD, fz - seat.z)))
+            pose_leg(arm, side, Vector((sx * fx, fy, fz - seat.z)))
         # tangan ke setang dengan IK sementara; target digeser sampai telapak tepat di genggaman
         targets = []
         iks = {}
@@ -730,14 +755,13 @@ def import_rider(name, path, height, prefix, motors):
         # Godot: (x, y, z) Blender -> (x, z, -y)
         # matriks helm (kolom basis x, y, z lalu titik asal) di ruang kurir Godot
         cols = [helm.col[i][j] for i in range(4) for j in range(3)]
-        info[motor] = {"helm": [round(x, 5) for x in cols], "lean": lean}
+        info[motor] = {"helm": [round(x, 5) for x in cols], "lean": lean, "seat_height": round(motors[motor][3], 5)}
         print(f"[Impor]   {name} {motor}: condong {lean:.1f} derajat")
 
     for a in list(bpy.data.actions):
         if a not in made:
             bpy.data.actions.remove(a)
     use_action(arm, made[0])
-    arm.location = (0, 0, 0)   # Godot menaruh karakter di titik jok; pantat = titik asal lewat aksi
     # pose sudah dibakar relatif ke lokasi armature saat itu (= -butt): kembalikan offset itu
     arm.location = -butt
     export(os.path.join(OUT, "kurir_" + name + ".glb"), [arm] + meshes, anim=True)
@@ -793,12 +817,13 @@ def main():
     if want("properti"):
         for name, (path, h, rot) in PROPS.items():
             import_static(name, path, h, rot, by_height=True)
-    if want("karakter"):
+    if want("karakter") or want("kurir"):
         reset()
         motors = motor_points()
         data = {}
         for name, (path, h, prefix) in CHARACTERS.items():
-            import_walker(name, path, h, prefix)
+            if want("karakter"):
+                import_walker(name, path, h, prefix)
             data[name] = import_rider(name, path, h, prefix, motors)
         with open(os.path.join(OUT, "karakter.json"), "w", encoding="utf-8") as f:
             json.dump(data, f, indent=1)

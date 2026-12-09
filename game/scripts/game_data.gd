@@ -288,7 +288,7 @@ func buy_item(id: String) -> bool:
 	if money < price:
 		return false
 	money -= price
-	owned.append(id)
+	grant_item(id)
 	equipped[String(info["slot"])] = id
 	quest_event("buy")
 	save_game()
@@ -316,10 +316,15 @@ func unequip(slot: String) -> void:
 func grant_item(id: String) -> void:
 	if not Catalog.item(id).is_empty() and not owns(id):
 		owned.append(id)
+	var bonus := String(Catalog.item(id).get("bonus_helm", ""))
+	if bonus != "" and not owns(bonus):
+		owned.append(bonus)
 
 
 func _reset_cosmetics() -> void:
-	owned = Catalog.starter_items()
+	owned.clear()
+	for id in Catalog.starter_items():
+		grant_item(id)
 	equipped = Catalog.default_equipped()
 
 
@@ -609,6 +614,10 @@ func load_game() -> void:
 		pass_claimed_premium.clear()
 		for t in p.get("claimed_premium", []):
 			pass_claimed_premium.append(int(t))
+	for id in owned:
+		if Catalog.item(id).has("pasangan") and id not in d.get("owned", []):
+			save_game()
+			break
 	changed.emit()
 
 

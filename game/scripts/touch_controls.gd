@@ -7,12 +7,19 @@ class_name TouchControls
 signal action_pressed
 
 const JOY_RADIUS := 110.0
+const ICONS := {
+	"GAS": preload("res://assets/ui/kontrol/gas.svg"),
+	"REM": preload("res://assets/ui/kontrol/rem.svg"),
+	"AMBIL": preload("res://assets/ui/kontrol/ambil.svg"),
+	"ANTAR": preload("res://assets/ui/kontrol/antar.svg"),
+}
 const KNOB_RADIUS := 45.0
 
 var motor: Motor
 var action_enabled := false
 var action_text := "AMBIL"
 
+var _action_touch := -1
 var _joy_touch := -1
 var _joy_vec := Vector2.ZERO
 var _gas_touch := -1
@@ -51,18 +58,18 @@ func joy_base() -> Vector2:
 func gas_rect() -> Rect2:
 	var s := get_viewport().get_visible_rect().size
 	var m := margins()
-	return Rect2(s.x - m.z - 170.0, s.y - m.w - 230.0, 170.0, 230.0)
+	return Rect2(s.x - m.z - 142.0, s.y - m.w - 162.0, 142.0, 162.0)
 
 
 func brake_rect() -> Rect2:
 	var s := get_viewport().get_visible_rect().size
 	var m := margins()
-	return Rect2(gas_rect().position.x - 190.0, s.y - m.w - 150.0, 170.0, 150.0)
+	return Rect2(gas_rect().position.x - 144.0, s.y - m.w - 124.0, 130.0, 124.0)
 
 
 func action_rect() -> Rect2:
 	var g := gas_rect()
-	return Rect2(g.end.x - 360.0, g.position.y - 140.0, 360.0, 110.0)
+	return Rect2(g.position.x - 156.0, g.end.y - 228.0, 142.0, 92.0)
 
 
 func _input(event: InputEvent) -> void:
@@ -71,9 +78,11 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var p: Vector2 = event.position
 		var idx: int = event.index
-		if event.pressed:
+		if event.pressed and not event.canceled:
 			if action_enabled and action_rect().has_point(p):
-				action_pressed.emit()
+				if _action_touch == -1:
+					_action_touch = idx
+					action_pressed.emit()
 			elif gas_rect().has_point(p):
 				_gas_touch = idx
 			elif brake_rect().has_point(p):
@@ -82,6 +91,8 @@ func _input(event: InputEvent) -> void:
 				_joy_touch = idx
 				_update_joy(p)
 		else:
+			if idx == _action_touch:
+				_action_touch = -1
 			if idx == _joy_touch:
 				_joy_touch = -1
 				_joy_vec = Vector2.ZERO
@@ -117,7 +128,13 @@ func _apply() -> void:
 	queue_redraw()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or (what == NOTIFICATION_VISIBILITY_CHANGED and not is_visible_in_tree()):
+		release_all()
+
+
 func release_all() -> void:
+	_action_touch = -1
 	_joy_touch = -1
 	_gas_touch = -1
 	_brake_touch = -1
@@ -135,16 +152,18 @@ func _draw() -> void:
 	_draw_button(gas_rect(), "GAS", _gas_touch != -1, Color(0.2, 0.75, 0.3))
 	_draw_button(brake_rect(), "REM", _brake_touch != -1, Color(0.9, 0.3, 0.25))
 	if action_enabled:
-		_draw_button(action_rect(), action_text, false, Color(1.0, 0.55, 0.1))
+		_draw_button(action_rect(), action_text, _action_touch != -1, Color(1.0, 0.55, 0.1))
 
 
 func _draw_button(rect: Rect2, text: String, pressed: bool, color: Color) -> void:
-	var c := color
-	c.a = 0.8 if pressed else 0.45
-	draw_rect(rect, c)
-	draw_rect(rect, Color(1, 1, 1, 0.8), false, 3.0)
-	var font := ThemeDB.fallback_font
-	var fs := 34
-	var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
-	draw_string(font, rect.get_center() + Vector2(-ts.x / 2.0, ts.y / 4.0), text,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color("#263645").lerp(color, 0.72 if pressed else 0.22)
+	panel.bg_color.a = 0.95
+	panel.set_corner_radius_all(22)
+	panel.set_border_width_all(4 if pressed else 2)
+	panel.border_color = Color.WHITE if pressed else color.lightened(0.25)
+	draw_style_box(panel, rect)
+	var center := rect.get_center() + Vector2.DOWN * (3 if pressed else 0)
+	var icon_size := minf(64.0, rect.size.y * 0.52)
+	draw_texture_rect(ICONS[text], Rect2(center - Vector2(icon_size / 2, icon_size * 0.72), Vector2.ONE * icon_size), false)
+	draw_string(ThemeDB.fallback_font, Vector2(rect.position.x, center.y + icon_size * 0.28 + 23), text.capitalize(), HORIZONTAL_ALIGNMENT_CENTER, rect.size.x, 23)

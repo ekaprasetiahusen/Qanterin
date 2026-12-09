@@ -70,6 +70,12 @@ docs/      Dokumen desain dan aset toko Play Store
 - Garis tepi kartun: `assets/shaders/garis_tepi.gdshader`, dipasang lewat `RiderVisual.add_outline()`.
 - Cek bentuk & wajah dari depan: `godot --path . res://tests/foto_karakter.tscn` (hasil di user://foto_karakter.png).
 
+## Jok, helm, dan kontrol pengantaran
+
+Jalankan `blender -b --factory-startup -P blender/impor_pack.py -- kurir` untuk membangun ulang pose tanpa mengekspor ulang warga. Permukaan jok diukur pada mesh di titik pengemudi. Data `seat_height` menyimpan selisih tinggi terhadap penanda jok. Untuk memeriksa empat kurir × sembilan motor, jalankan scene `tests/foto_karakter.tscn` dengan `FOTO_MATRIKS=samping` atau `FOTO_MATRIKS=serong`.
+
+Garasi Gaya menampilkan sembilan helm pasangan yang juga dapat dibeli terpisah. Motor awal, pembelian, dan hadiah membuka helm pasangannya. Helm yang sedang dipakai tetap mengikuti pilihan pemain. Gas dan Rem ditahan sambil mengemudi. Ketuk Ambil di warung dan Antar di tujuan.
+
 ## Kredit aset
 
 - Karakter, mobil, bus, dan bangunan: paket low-poly Quaternius (CC0, domain publik): Animated Men/Women Characters, Realistic Car Pack, Public Transport Pack, Buildings Pack.

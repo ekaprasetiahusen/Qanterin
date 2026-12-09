@@ -12,7 +12,6 @@ class_name RiderVisual
 ##   assets/models/pack/karakter.json     : matriks helm per karakter & motor (helm ikut kepala)
 ##   assets/models/pack/helm_*.glb, topi  : helm dalam ruang "kepala satuan" (blender/buat_helm.py)
 
-const SEAT_FORWARD := 0.1                    # sama dengan impor_pack.py
 ## Aksesoris lama (spion, kaca, lampu) dibuat untuk motor lama dengan genggaman setang di sini;
 ## sekarang digeser ke genggaman setang motor baru.
 const OLD_GRIP := Vector3(0, 1.34, -0.59)
@@ -88,7 +87,7 @@ func apply(p_equipped: Dictionary) -> void:
 	# --- kurir
 	rider = Node3D.new()
 	rider.name = "Rider"
-	rider.position = seat + Vector3(0, 0, -SEAT_FORWARD)
+	rider.position = seat
 	body.add_child(rider)
 	var who := String(equipped.get("karakter", ""))
 	if who == "":
@@ -105,6 +104,7 @@ func apply(p_equipped: Dictionary) -> void:
 	head.name = "Head"
 	rider.add_child(head)
 	var info: Dictionary = char_info(who).get(ride, {})
+	rider.position.y += float(info.get("seat_height", 0.0))
 	if info.has("helm"):
 		var m: Array = info["helm"]
 		head.transform = Transform3D(Vector3(m[0], m[1], m[2]), Vector3(m[3], m[4], m[5]),
@@ -115,14 +115,12 @@ func apply(p_equipped: Dictionary) -> void:
 	for slot: String in equipped:
 		var item := Catalog.item(String(equipped[slot]))
 		var model := String(item.get("model", ""))
-		if item.get("helm_motor", false):
-			model = "helm/helmet_" + ride.to_lower()
 		if model == "" or slot in ["motor", "kurir", "tas"]:
 			continue   # tas: warna box bawaan motor saja
 		match slot:
 			"kepala":
 				var hat := _add(model, head, Vector3.ZERO, colors)
-				if item.get("helm_motor", false):
+				if item.has("pasangan"):
 					# Konversi ukuran helm meter ke ruang kepala satuan (lebar, tinggi, kedalaman).
 					hat.scale = Vector3.ONE / Vector3(0.21, 0.23, 0.24)
 					hat.position = Vector3(0, 0.06, 0.04)

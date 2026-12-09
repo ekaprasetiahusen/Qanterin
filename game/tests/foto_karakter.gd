@@ -3,6 +3,7 @@
 ## Jalankan: godot --path . res://tests/foto_karakter.tscn  -> user://foto_karakter.png
 
 var frame := 0
+var matrix_view := OS.get_environment("FOTO_MATRIKS")
 
 
 func _ready() -> void:
@@ -18,6 +19,11 @@ func _ready() -> void:
 			riders.append({"motor": "motor_bebek", "kepala": "helm_putih", "jaket": "jaket_hijau", "karakter": who})
 	if OS.get_environment("FOTO_DEPAN") != "":
 		riders = [riders[int(OS.get_environment("FOTO_DEPAN"))]]
+	if matrix_view != "":
+		riders.clear()
+		for courier in Catalog.items_in_slots(["kurir"]):
+			for bike in Catalog.items_in_slots(["motor"]):
+				riders.append({"kurir": courier, "motor": bike, "kepala": Catalog.item(bike).bonus_helm})
 	for i in riders.size():
 		var rv := RiderVisual.new(riders[i])
 		rv.position = Vector3(-3.3 + i * 2.2, 0, 0) if riders.size() < 5 else Vector3(-4.2 + i * 1.2, 0, -absf(i - 3.5) * 0.3)
@@ -25,8 +31,12 @@ func _ready() -> void:
 		if OS.get_environment("FOTO_DEPAN") != "":
 			rv.position = Vector3.ZERO
 			rv.rotation.y = PI * 0.88
+		if matrix_view != "":
+			rv.position = Vector3((i % 9 - 4) * 2.5, (1.5 - floori(i / 9.0)) * 2.35, 0)
+			rv.rotation.y = PI * (0.5 if matrix_view == "samping" else 0.75)
 		add_child(rv)
 	var w: Node3D = (load("res://assets/models/pack/warga_wanita_2.glb") as PackedScene).instantiate()
+	w.visible = matrix_view == ""
 	w.position = Vector3(3.6, 0, 0.3)
 	w.rotation.y = PI * 0.9
 	add_child(w)
@@ -49,6 +59,11 @@ func _ready() -> void:
 	var cam := Camera3D.new()
 	cam.fov = 35
 	add_child(cam)
+	if matrix_view != "":
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		cam.size = maxf(10, 23 / get_viewport().get_visible_rect().size.aspect())
+		cam.look_at_from_position(Vector3(0, 1.05, 20), Vector3(0, 1.05, 0))
+		return
 	if OS.get_environment("FOTO_DEPAN") != "":
 		cam.look_at_from_position(Vector3(0, 1.75, 2.4), Vector3(0, 1.25, 0))
 		return

@@ -165,6 +165,10 @@ func _refresh() -> void:
 	var slot := String(info["slot"])
 	_sel_name.text = String(info["name"])
 	_sel_info.text = "%s  •  %s" % [Catalog.SLOTS[slot]["name"], _status(_selected)]
+	if info.has("pasangan"):
+		_sel_info.text += "\nGratis saat memiliki " + String(Catalog.item(info.pasangan).name)
+	elif info.has("bonus_helm"):
+		_sel_info.text += "\nTermasuk " + String(Catalog.item(info.bonus_helm).name)
 	var equipped: bool = GameData.equipped.get(slot, "") == _selected
 	_action.disabled = false
 	if equipped and Catalog.SLOTS[slot]["optional"]:

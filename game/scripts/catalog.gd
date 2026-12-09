@@ -62,15 +62,15 @@ const ITEMS := {
 	"kurir_pirang": {"slot": "kurir", "name": "Kurir Rapi", "price": 30000, "model": "pria_3"},
 	"kurir_kuncir": {"slot": "kurir", "name": "Kurir Sporty", "price": 30000, "model": "wanita_2"},
 	# Motor (ganti model). Id lama (motor_matic, motor_bebek, motor_listrik) tetap dipakai supaya save lama aman.
-	"motor_matic": {"slot": "motor", "name": "Matic Ojol", "price": 0, "model": "motor/matic_1", "ride": "Matic"},
-	"motor_matic_urban": {"slot": "motor", "name": "Matic Urban", "price": 120000, "model": "motor/matic_2", "ride": "Matic"},
-	"motor_matic_maxi": {"slot": "motor", "name": "Matic Maxi", "price": 250000, "model": "motor/matic_3", "ride": "Matic"},
-	"motor_bebek": {"slot": "motor", "name": "Bebek Ojol", "price": 150000, "model": "motor/bebek_1", "ride": "Bebek"},
-	"motor_bebek_sporty": {"slot": "motor", "name": "Bebek Sporty", "price": 180000, "model": "motor/bebek_2", "ride": "Bebek"},
-	"motor_bebek_retro": {"slot": "motor", "name": "Bebek Retro", "price": 280000, "model": "motor/bebek_3", "ride": "Bebek"},
-	"motor_sport": {"slot": "motor", "name": "Sport Ojol", "price": 220000, "model": "motor/sport_1", "ride": "Sport"},
-	"motor_sport_fairing": {"slot": "motor", "name": "Sport Fairing", "price": 320000, "model": "motor/sport_2", "ride": "Sport"},
-	"motor_listrik": {"slot": "motor", "name": "Sport Racing", "price": 0, "model": "motor/sport_3", "ride": "Sport", "reward": "pass"},
+	"motor_matic": {"slot": "motor", "name": "Matic Ojol", "price": 0, "bonus_helm": "helm_matic_1", "model": "motor/matic_1", "ride": "Matic"},
+	"motor_matic_urban": {"slot": "motor", "name": "Matic Urban", "price": 120000, "bonus_helm": "helm_matic_2", "model": "motor/matic_2", "ride": "Matic"},
+	"motor_matic_maxi": {"slot": "motor", "name": "Matic Maxi", "price": 250000, "bonus_helm": "helm_matic_3", "model": "motor/matic_3", "ride": "Matic"},
+	"motor_bebek": {"slot": "motor", "name": "Bebek Ojol", "price": 150000, "bonus_helm": "helm_bebek_1", "model": "motor/bebek_1", "ride": "Bebek"},
+	"motor_bebek_sporty": {"slot": "motor", "name": "Bebek Sporty", "price": 180000, "bonus_helm": "helm_bebek_2", "model": "motor/bebek_2", "ride": "Bebek"},
+	"motor_bebek_retro": {"slot": "motor", "name": "Bebek Retro", "price": 280000, "bonus_helm": "helm_bebek_3", "model": "motor/bebek_3", "ride": "Bebek"},
+	"motor_sport": {"slot": "motor", "name": "Sport Ojol", "price": 220000, "bonus_helm": "helm_sport_1", "model": "motor/sport_1", "ride": "Sport"},
+	"motor_sport_fairing": {"slot": "motor", "name": "Sport Fairing", "price": 320000, "bonus_helm": "helm_sport_2", "model": "motor/sport_2", "ride": "Sport"},
+	"motor_listrik": {"slot": "motor", "name": "Sport Racing", "price": 0, "bonus_helm": "helm_sport_3", "model": "motor/sport_3", "ride": "Sport", "reward": "pass"},
 	# Warna motor
 	"warna_krem": {"slot": "warna", "name": "Krem", "price": 0, "color": "f4efe6"},
 	"warna_merah": {"slot": "warna", "name": "Merah", "price": 20000, "color": "e0392b"},
@@ -81,8 +81,17 @@ const ITEMS := {
 	"warna_mint": {"slot": "warna", "name": "Mint", "price": 0, "color": "7fe0c4", "reward": "pass"},
 	"warna_emas": {"slot": "warna", "name": "Emas", "price": 0, "color": "e8b923", "reward": "pass"},
 	# Kepala
-	"helm_kuning": {"slot": "kepala", "name": "Helm Kuning", "price": 0, "helm_motor": true, "color": "ffd21f"},
-	"helm_putih": {"slot": "kepala", "name": "Helm Putih", "price": 15000, "helm_motor": true, "color": "f4f4f4"},
+	"helm_matic_1": {"slot": "kepala", "name": "Helm Matic Ojol", "price": 25000, "pasangan": "motor_matic", "model": "helm/helmet_matic_1"},
+	"helm_matic_2": {"slot": "kepala", "name": "Helm Matic Urban", "price": 35000, "pasangan": "motor_matic_urban", "model": "helm/helmet_matic_2"},
+	"helm_matic_3": {"slot": "kepala", "name": "Helm Matic Maxi", "price": 50000, "pasangan": "motor_matic_maxi", "model": "helm/helmet_matic_3"},
+	"helm_bebek_1": {"slot": "kepala", "name": "Helm Bebek Ojol", "price": 25000, "pasangan": "motor_bebek", "model": "helm/helmet_bebek_1"},
+	"helm_bebek_2": {"slot": "kepala", "name": "Helm Bebek Sporty", "price": 35000, "pasangan": "motor_bebek_sporty", "model": "helm/helmet_bebek_2"},
+	"helm_bebek_3": {"slot": "kepala", "name": "Helm Bebek Retro", "price": 50000, "pasangan": "motor_bebek_retro", "model": "helm/helmet_bebek_3"},
+	"helm_sport_1": {"slot": "kepala", "name": "Helm Sport Ojol", "price": 25000, "pasangan": "motor_sport", "model": "helm/helmet_sport_1"},
+	"helm_sport_2": {"slot": "kepala", "name": "Helm Sport Fairing", "price": 35000, "pasangan": "motor_sport_fairing", "model": "helm/helmet_sport_2"},
+	"helm_sport_3": {"slot": "kepala", "name": "Helm Sport Racing", "price": 50000, "pasangan": "motor_listrik", "model": "helm/helmet_sport_3"},
+	"helm_kuning": {"slot": "kepala", "name": "Helm Kuning", "price": 0, "model": "pack/helm_terbuka", "color": "ffd21f"},
+	"helm_putih": {"slot": "kepala", "name": "Helm Putih", "price": 15000, "model": "pack/helm_terbuka", "color": "f4f4f4"},
 	"topi_kurir": {"slot": "kepala", "name": "Topi Kurir", "price": 15000, "model": "pack/topi", "color": "ff7a1a"},
 	"helm_retro": {"slot": "kepala", "name": "Helm Retro", "price": 30000, "model": "pack/helm_klasik", "color": "8a5a3a"},
 	"helm_fullface": {"slot": "kepala", "name": "Helm Full-face", "price": 50000, "model": "pack/helm_full", "color": "2b2b30"},
@@ -140,6 +149,7 @@ static func default_equipped() -> Dictionary:
 		var slot: String = ITEMS[id]["slot"]
 		if eq[slot] == "":
 			eq[slot] = id
+	eq["kepala"] = item(eq["motor"])["bonus_helm"]
 	return eq
 
 
