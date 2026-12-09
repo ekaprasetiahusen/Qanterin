@@ -97,7 +97,8 @@ CHARACTERS = {
     "wanita_4": (os.path.join(WOMEN, "Female_Alternative.blend"), 1.65, "Female"),
 }
 
-# Pose naik motor per jenis motor: condong badan diatur otomatis supaya tangan sampai setang.
+# Pose naik motor dibuat per motor (Ride_<Motor>): condong badan diatur otomatis supaya tangan
+# menggenggam setang motor itu; jenis motor menentukan posisi pijakan kaki.
 RIDE_GROUPS = {"Matic": ["Matic_1", "Matic_2", "Matic_3"],
                "Bebek": ["Bebek_1", "Bebek_2", "Bebek_3"],
                "Sport": ["Sport_1", "Sport_2", "Sport_3"]}
@@ -469,8 +470,134 @@ def _set_bone_world_pos(arm, bone, world):
     bpy.context.view_layer.update()
 
 
+ARM_BONES = ("Shoulder", "UpperArm", "LowerArm")
+HAND_BONES = ("Palm", "MiddleHand", "Fingers", "Thumb1", "Thumb2")
+LEG_BONES = ("UpperLeg", "LowerLeg")
+
+
+def _new_mat(name, hexcol, rough=0.8, emit=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    b = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    nt.links.new(b.outputs["BSDF"], out.inputs["Surface"])
+    c = [int(hexcol[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c] + [1.0]
+    b.inputs["Base Color"].default_value = c
+    b.inputs["Roughness"].default_value = rough
+    if emit:
+        b.inputs["Emission Color"].default_value = c
+        b.inputs["Emission Strength"].default_value = emit
+    m.diffuse_color = c
+    return m
+
+
+def _bone_of(o, poly):
+    """Tulang dengan bobot terbesar untuk satu wajah mesh (nama tanpa .L/.R)."""
+    total = {}
+    names = {g.index: g.name for g in o.vertex_groups}
+    for vi in poly.vertices:
+        for ge in o.data.vertices[vi].groups:
+            n = names.get(ge.group, "")
+            total[n] = total.get(n, 0.0) + ge.weight
+    if not total:
+        return ""
+    return max(total, key=total.get).split(".")[0]
+
+
+def _courier_outfit(arm, meshes):
+    """Baju pengantar makanan: jaket lengan panjang (Q_jaket) dua warna (bahu & manset abu tua),
+    sarung tangan, dan celana panjang gelap."""
+    glove = _new_mat("Q_sarung", "25272b", 0.7)
+    accent = _new_mat("Q_jaket_aksen", "2e3238", 0.7)
+    pants = _new_mat("Q_celana", "2a2f3b", 0.85)
+    # tinggi dada untuk strip reflektor (pose diam)
+    arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    mw = arm.matrix_world
+    hips = mw @ arm.data.bones["Hips"].head_local
+    neck = mw @ arm.data.bones["Neck"].head_local
+    # bahu: di atas baris dada (pinggul -> leher > 0,74 pada karakter paket ini)
+    yoke = hips.z + (neck.z - hips.z) * 0.76
+    arm.data.pose_position = "POSE"
+    bpy.context.view_layer.update()
+    for o in meshes:
+        me = o.data
+        names = [m.name.split(".")[0] if m else "" for m in me.materials]
+        idx = {}
+
+        def slot(m):
+            if m.name not in idx:
+                me.materials.append(m)
+                idx[m.name] = len(me.materials) - 1
+            return idx[m.name]
+        jacket = names.index("Q_jaket") if "Q_jaket" in names else None
+        for p in me.polygons:
+            cur = names[p.material_index] if p.material_index < len(names) else ""
+            bone = _bone_of(o, p)
+            if cur in ("Skin", "Shirt", "Q_jaket") and bone in ARM_BONES and jacket is not None:
+                p.material_index = jacket                    # lengan panjang
+            elif cur == "Skin" and bone in HAND_BONES:
+                p.material_index = slot(glove)               # sarung tangan
+            elif cur in ("Skin", "Pants", "Socks") and bone in LEG_BONES:
+                p.material_index = slot(pants)               # celana panjang
+            elif cur == "Pants":
+                p.material_index = slot(pants)
+            elif cur == "Skin" and bone in ("Torso", "Abdomen") and jacket is not None:
+                p.material_index = jacket                    # tutup bahu/dada terbuka (tank top)
+        # bahu & manset warna aksen
+        if jacket is not None:
+            for p in me.polygons:
+                if p.material_index != jacket:
+                    continue
+                bone = _bone_of(o, p)
+                z = (o.matrix_world @ p.center).z
+                if bone in ("Torso", "Shoulder") and z > yoke:
+                    p.material_index = slot(accent)
+                elif bone == "LowerArm" and any(_bone_of(o, q) in HAND_BONES for q in _neighbors(me, p)):
+                    p.material_index = slot(accent)
+
+
+def _neighbors(me, poly):
+    """Wajah yang berbagi verteks dengan poly (cukup untuk mesh kecil karakter)."""
+    vs = set(poly.vertices)
+    return [q for q in me.polygons if q.index != poly.index and vs.intersection(q.vertices)]
+
+
+def _hand_center(arm, meshes, side):
+    """Pusat telapak tangan (verteks yang ikut tulang tangan satu sisi), dunia, pose sekarang."""
+    dg = bpy.context.evaluated_depsgraph_get()
+    pts = []
+    for o in meshes:
+        groups = {o.vertex_groups[b + "." + side].index for b in HAND_BONES if (b + "." + side) in o.vertex_groups}
+        if not groups:
+            continue
+        ev = o.evaluated_get(dg)
+        me = ev.to_mesh()
+        for v_src, v in zip(o.data.vertices, me.vertices):
+            if sum(ge.weight for ge in v_src.groups if ge.group in groups) > 0.5:
+                pts.append(ev.matrix_world @ v.co)
+        ev.to_mesh_clear()
+    return sum(pts, Vector()) / len(pts)
+
+
+# Ubah koordinat Blender (x, y, z) -> Godot (x, z, -y).
+TO_GODOT = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
+
+
 def import_rider(name, path, height, prefix, motors):
     arm, meshes = _prepare_character(path, height, "Q_jaket")
+    _courier_outfit(arm, meshes)
+    # kotak kepala saat diam (untuk helm), lalu diikutkan ke gerak tulang Head di tiap pose
+    arm.data.pose_position = "REST"
+    bpy.context.view_layer.update()
+    head_c, head_s = _head_info(arm, meshes)
+    head_rest = arm.matrix_world @ arm.data.bones["Head"].matrix_local
+    helm_rest = Matrix.Translation(head_c) @ Matrix.Diagonal((head_s.x, head_s.y, head_s.z, 1.0))
+    arm.data.pose_position = "POSE"
+    bpy.context.view_layer.update()
     sit = [a for a in bpy.data.actions if a.name == prefix + "_Sitting"][0]
     if arm.animation_data is None:
         arm.animation_data_create()
@@ -485,7 +612,9 @@ def import_rider(name, path, height, prefix, motors):
         z = _world_bone(arm, "Hips").z
         if z < low:
             sit_frame, low = fr, z
-    for group, names in RIDE_GROUPS.items():
+    for motor in sum(RIDE_GROUPS.values(), []):
+        group = next(g for g, ns in RIDE_GROUPS.items() if motor in ns)
+        names = [motor]
         # mulai dari pose duduk bawaan
         use_action(arm, sit)
         for pb in arm.pose.bones:
@@ -530,8 +659,9 @@ def import_rider(name, path, height, prefix, motors):
         for side in ("L", "R"):
             sx = 1.0 if _world_bone(arm, "UpperLeg." + side).x > 0 else -1.0
             _set_bone_world_pos(arm, "Foot." + side, Vector((sx * fx, fy - SEAT_FORWARD, fz - seat.z)))
-        # tangan ke setang dengan IK sementara
+        # tangan ke setang dengan IK sementara; target digeser sampai telapak tepat di genggaman
         targets = []
+        iks = {}
         for side in ("L", "R"):
             t = bpy.data.objects.new("ik_" + side, None)
             scene.collection.objects.link(t)
@@ -546,7 +676,14 @@ def import_rider(name, path, height, prefix, motors):
             c.pole_angle = math.radians(-90 if sx > 0 else -90)
             c.chain_count = 2
             targets += [t, pole]
+            iks[side] = t
         bpy.context.view_layer.update()
+        for _ in range(4):
+            for side, t in iks.items():
+                sx = 1.0 if wrists[side].x > 0 else -1.0
+                want = grip + Vector((sx * half, 0.0, 0.0))
+                t.location += want - _hand_center(arm, meshes, side)
+            bpy.context.view_layer.update()
 
         # bakar pose jadi aksi satu frame
         bpy.context.view_layer.objects.active = arm
@@ -558,7 +695,7 @@ def import_rider(name, path, height, prefix, motors):
                          clear_constraints=False, use_current_action=False, bake_types={"POSE"})
         bpy.ops.object.mode_set(mode="OBJECT")
         act = arm.animation_data.action
-        act.name = "Ride_" + group
+        act.name = "Ride_" + motor
         act.use_fake_user = True
         made.append(act)
         for side in ("L", "R"):
@@ -567,14 +704,17 @@ def import_rider(name, path, height, prefix, motors):
                 if c.type == "IK" and c.target and c.target.name.startswith("ik_"):
                     pb.constraints.remove(c)
         bpy.context.view_layer.update()
-        hc, hs = _head_info(arm, meshes)
+        head_pose = arm.matrix_world @ arm.pose.bones["Head"].matrix
+        helm = TO_GODOT @ head_pose @ head_rest.inverted() @ helm_rest @ TO_GODOT.inverted()
         if CEK:
-            _cek_render(name, group, arm, names[0], seat)
+            _cek_render(name, motor, arm, motor, seat)
         for t in targets:
             bpy.data.objects.remove(t, do_unlink=True)
         # Godot: (x, y, z) Blender -> (x, z, -y)
-        info[group] = {"head": [hc.x, hc.z, -hc.y], "head_size": [hs.x, hs.z, hs.y], "lean": lean}
-        print(f"[Impor]   {name} {group}: condong {lean:.1f} derajat")
+        # matriks helm (kolom basis x, y, z lalu titik asal) di ruang kurir Godot
+        cols = [helm.col[i][j] for i in range(4) for j in range(3)]
+        info[motor] = {"helm": [round(x, 5) for x in cols], "lean": lean}
+        print(f"[Impor]   {name} {motor}: condong {lean:.1f} derajat")
 
     for a in list(bpy.data.actions):
         if a not in made:

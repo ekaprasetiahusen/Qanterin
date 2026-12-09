@@ -7,18 +7,15 @@ class_name RiderVisual
 ## Model dari blender/impor_pack.py:
 ##   assets/models/motor/<jenis>_<n>.glb  : <Nama>_Body, _WheelFront, _WheelBack, _Handlebar
 ##                                          (anak: _Mirrors, _Grip), _Seat
-##   assets/models/pack/kurir_<nama>.glb  : karakter berpose naik motor (aksi Ride_Matic/Bebek/Sport),
+##   assets/models/pack/kurir_<nama>.glb  : karakter berpose naik motor (aksi Ride_<Motor>, mis. Ride_Matic_1),
 ##                                          titik asalnya = pantat (diletakkan di titik jok)
-##   assets/models/pack/karakter.json     : posisi & ukuran kepala per pose (untuk helm/topi)
+##   assets/models/pack/karakter.json     : matriks helm per karakter & motor (helm ikut kepala)
+##   assets/models/pack/helm_*.glb, topi  : helm dalam ruang "kepala satuan" (blender/buat_helm.py)
 
 const SEAT_FORWARD := 0.1                    # sama dengan impor_pack.py
 ## Aksesoris lama (spion, kaca, lampu) dibuat untuk motor lama dengan genggaman setang di sini;
 ## sekarang digeser ke genggaman setang motor baru.
 const OLD_GRIP := Vector3(0, 1.34, -0.59)
-## Helm/topi lama dibuat di sekitar kepala chibi ini; sekarang diskalakan ke kepala karakter baru.
-const OLD_HEAD := Vector3(0, 1.77, 0.16)
-const OLD_HEAD_WIDTH := 0.34
-const HELMET_FIT := 1.12                     # helm sedikit lebih besar dari kepala (rambut)
 const DEFAULT_MOTOR := "motor_matic"
 const DEFAULT_KURIR := "pria_1"
 
@@ -96,7 +93,7 @@ func apply(p_equipped: Dictionary) -> void:
 	var who := String(equipped.get("karakter", ""))
 	if who == "":
 		who = String(Catalog.item(String(equipped.get("kurir", ""))).get("model", DEFAULT_KURIR))
-	var ride := String(motor_info.get("ride", "Matic"))
+	var ride := String(motor_info["model"]).get_file().capitalize().replace(" ", "_")   # motor/matic_1 -> Matic_1
 	_ride = "Ride_" + ride
 	character = _add("pack/kurir_" + who, rider, Vector3.ZERO, colors)
 	var players := character.find_children("*", "AnimationPlayer", true, false)
@@ -108,10 +105,10 @@ func apply(p_equipped: Dictionary) -> void:
 	head.name = "Head"
 	rider.add_child(head)
 	var info: Dictionary = char_info(who).get(ride, {})
-	if not info.is_empty():
-		var hc := Vector3(info["head"][0], info["head"][1], info["head"][2])
-		var k := float(info["head_size"][0]) * HELMET_FIT / OLD_HEAD_WIDTH
-		head.transform = Transform3D(Basis().scaled(Vector3(k, k, k)), hc - OLD_HEAD * k)
+	if info.has("helm"):
+		var m: Array = info["helm"]
+		head.transform = Transform3D(Vector3(m[0], m[1], m[2]), Vector3(m[3], m[4], m[5]),
+			Vector3(m[6], m[7], m[8]), Vector3(m[9], m[10], m[11]))
 
 	# --- item
 	var grip := _local_pos(motor.find_child("*_Grip", true, false) as Node3D, handlebar) if handlebar else OLD_GRIP
@@ -192,7 +189,7 @@ func animate(delta: float, speed: float, steer: float, max_speed := 18.0) -> voi
 	for w in wheels:
 		w.rotation.x -= speed / _wheel_r * delta
 	if handlebar:
-		handlebar.rotation.y = lerpf(handlebar.rotation.y, -steer * 0.35, 8.0 * delta)
+		handlebar.rotation.y = lerpf(handlebar.rotation.y, -steer * 0.12, 8.0 * delta)   # kecil: tangan tetap di setang
 	# Suspensi: hidung naik saat gas, turun saat rem, plus getaran jalan.
 	_pitch = lerpf(_pitch, clampf(accel * 0.006, -0.08, 0.06), 6.0 * delta)
 	body.rotation.x = _pitch
@@ -202,14 +199,14 @@ func animate(delta: float, speed: float, steer: float, max_speed := 18.0) -> voi
 	rider.rotation.x = _lean_fwd
 
 
-## Gerakan santai saat diam (menu & garasi): napas pelan, setang sedikit bergerak.
+## Gerakan santai saat diam (menu & garasi): napas pelan.
 func idle(delta: float) -> void:
 	if body == null:
 		return
 	_t += delta
 	rider.rotation.x = sin(_t * 1.8) * 0.012
 	if handlebar:
-		handlebar.rotation.y = sin(_t * 0.6) * 0.15
+		handlebar.rotation.y = 0.0
 	body.position.y = 0.0
 
 

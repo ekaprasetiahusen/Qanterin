@@ -58,8 +58,8 @@ const ITEMS := {
 	# Kurir (karakter yang naik motor)
 	"kurir_pria": {"slot": "kurir", "name": "Kurir Pria", "price": 0, "model": "pria_1"},
 	"kurir_wanita": {"slot": "kurir", "name": "Kurir Wanita", "price": 0, "model": "wanita_1"},
-	"kurir_pirang": {"slot": "kurir", "name": "Kurir Pirang", "price": 30000, "model": "pria_3"},
-	"kurir_kuncir": {"slot": "kurir", "name": "Kurir Kuncir", "price": 30000, "model": "wanita_3"},
+	"kurir_pirang": {"slot": "kurir", "name": "Kurir Rapi", "price": 30000, "model": "pria_3"},
+	"kurir_kuncir": {"slot": "kurir", "name": "Kurir Sporty", "price": 30000, "model": "wanita_2"},
 	# Motor (ganti model). Id lama (motor_matic, motor_bebek, motor_listrik) tetap dipakai supaya save lama aman.
 	"motor_matic": {"slot": "motor", "name": "Matic Ojol", "price": 0, "model": "motor/matic_1", "ride": "Matic"},
 	"motor_matic_urban": {"slot": "motor", "name": "Matic Urban", "price": 120000, "model": "motor/matic_2", "ride": "Matic"},
@@ -80,12 +80,12 @@ const ITEMS := {
 	"warna_mint": {"slot": "warna", "name": "Mint", "price": 0, "color": "7fe0c4", "reward": "pass"},
 	"warna_emas": {"slot": "warna", "name": "Emas", "price": 0, "color": "e8b923", "reward": "pass"},
 	# Kepala
-	"helm_kuning": {"slot": "kepala", "name": "Helm Kuning", "price": 0, "model": "helm_standar", "color": "ffd21f"},
-	"helm_putih": {"slot": "kepala", "name": "Helm Putih", "price": 15000, "model": "helm_standar", "color": "f4f4f4"},
-	"topi_kurir": {"slot": "kepala", "name": "Topi Kurir", "price": 15000, "model": "topi", "color": "ff7a1a"},
-	"helm_retro": {"slot": "kepala", "name": "Helm Retro", "price": 30000, "model": "helm_retro", "color": "8a5a3a"},
-	"helm_fullface": {"slot": "kepala", "name": "Helm Full-face", "price": 50000, "model": "helm_fullface", "color": "2b2b30"},
-	"helm_emas": {"slot": "kepala", "name": "Helm Emas", "price": 0, "model": "helm_fullface", "color": "e8b923", "reward": "pass"},
+	"helm_kuning": {"slot": "kepala", "name": "Helm Kuning", "price": 0, "model": "pack/helm_terbuka", "color": "ffd21f"},
+	"helm_putih": {"slot": "kepala", "name": "Helm Putih", "price": 15000, "model": "pack/helm_terbuka", "color": "f4f4f4"},
+	"topi_kurir": {"slot": "kepala", "name": "Topi Kurir", "price": 15000, "model": "pack/topi", "color": "ff7a1a"},
+	"helm_retro": {"slot": "kepala", "name": "Helm Retro", "price": 30000, "model": "pack/helm_klasik", "color": "8a5a3a"},
+	"helm_fullface": {"slot": "kepala", "name": "Helm Full-face", "price": 50000, "model": "pack/helm_full", "color": "2b2b30"},
+	"helm_emas": {"slot": "kepala", "name": "Helm Emas", "price": 0, "model": "pack/helm_full", "color": "e8b923", "reward": "pass"},
 	# Baju / jaket
 	"jaket_oranye": {"slot": "jaket", "name": "Jaket Oranye", "price": 0, "color": "ff7a1a"},
 	"jaket_merah": {"slot": "jaket", "name": "Jaket Merah", "price": 15000, "color": "d63a2f"},
@@ -102,7 +102,7 @@ const ITEMS := {
 	# Tas antar
 	"tas_oranye": {"slot": "tas", "name": "Kotak Oranye", "price": 0, "model": "tas_kotak", "color": "ff7a1a"},
 	"tas_biru": {"slot": "tas", "name": "Kotak Biru", "price": 15000, "model": "tas_kotak", "color": "2f6fd6"},
-	"tas_termos": {"slot": "tas", "name": "Termos Bulat", "price": 0, "model": "tas_termos", "color": "e94e3c", "reward": "pass"},
+	"tas_termos": {"slot": "tas", "name": "Box Termos Merah", "price": 0, "model": "tas_termos", "color": "e94e3c", "reward": "pass"},
 	"tas_emas": {"slot": "tas", "name": "Kotak Emas", "price": 0, "model": "tas_kotak", "color": "e8b923", "reward": "pass"},
 	"tas_setia": {"slot": "tas", "name": "Kurir Setia", "price": 0, "model": "tas_kotak", "color": "7b4dd6", "reward": "streak"},
 	# Aksesoris

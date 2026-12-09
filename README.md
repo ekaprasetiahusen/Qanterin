@@ -37,6 +37,8 @@ docs/      Dokumen desain dan aset toko Play Store
   - Pose naik motor kurir dihitung otomatis dari aksi Sitting + IK ke setang & pijakan kaki; data kepala untuk helm ada di `pack/karakter.json`.
   - `--cek` merender gambar cek ke folder `QANTERIN_CEK`. Struktur node hasil impor: `CEK=res://... godot --headless --path game -s tests/cek_aset.gd`.
   - Apartemen belum dipakai (menunggu kota berikutnya).
+- Helm & topi kurir (ruang "kepala satuan", ikut kepala tiap karakter): `blender -b --factory-startup -P blender/buat_helm.py`
+- Baju kurir (jaket lengan panjang dua warna, sarung tangan, celana panjang) diatur `_courier_outfit()` di `impor_pack.py`; pose naik motor dibuat per motor (`Ride_Matic_1` dst.) dan telapak tangan dipaskan ke genggaman setang.
 - Suara & musik (disintesis sendiri, bebas royalti): `blender -b --factory-startup -P tools/buat_audio.py`
 - Tema UI (setelah mengubah `scripts/ui_theme.gd`): `godot --headless --path game res://tests/buat_tema.tscn`
 - Uji otomatis: `godot --path game res://tests/autotest.tscn` (mereset progres simpanan di PC)
@@ -63,7 +65,7 @@ docs/      Dokumen desain dan aset toko Play Store
 - UI: layar memudar masuk, panel muncul membal, semua tombol membal saat ditekan (otomatis lewat UiTheme), uang di HUD berhitung naik.
 ## Gaya karakter
 
-- Kurir & warga memakai karakter low-poly berkerangka (4 pria, 4 wanita) dengan animasi asli (Walk, Idle) dan pose naik motor per jenis motor. Baju kurir = material `Q_jaket`, baju warga = `Q_baju` (dicat lewat Catalog/Traffic). Helm & topi dari `buat_aset.py` diskalakan ke ukuran kepala karakter.
+- Kurir & warga memakai karakter low-poly berkerangka (4 pria, 4 wanita) dengan animasi asli (Walk, Idle) dan pose naik motor per jenis motor. Baju kurir = material `Q_jaket`, baju warga = `Q_baju` (dicat lewat Catalog/Traffic). Helm & topi dari `buat_helm.py` dipasang lewat matriks `helm` di `pack/karakter.json`.
 - Tingkat tumpul sudut tiap aset diatur di tabel `gaya` dalam `blender/buat_aset.py` (karakter paling bulat, perabot kota tetap tajam supaya ringan).
 - Garis tepi kartun: `assets/shaders/garis_tepi.gdshader`, dipasang lewat `RiderVisual.add_outline()`.
 - Cek bentuk & wajah dari depan: `godot --path . res://tests/foto_karakter.tscn` (hasil di user://foto_karakter.png).
