@@ -55,8 +55,21 @@ func _init(equipped: Dictionary, min_size := Vector2(500, 500)) -> void:
 	vp.add_child(cam)
 
 
-func set_equipped(equipped: Dictionary) -> void:
+var _display_hat: Node3D
+
+
+func set_equipped(equipped: Dictionary, helmet_only := false) -> void:
+	if is_instance_valid(_display_hat):
+		_pivot.remove_child(_display_hat)
+		_display_hat.queue_free()
+		_display_hat = null
 	rider.apply(equipped)
+	rider.visible = not helmet_only
+	if helmet_only and rider.head.get_child_count():
+		_display_hat = rider.head.get_child(0).duplicate()
+		_pivot.add_child(_display_hat)
+		_display_hat.position = Vector3.UP * 0.92
+		_display_hat.scale = _display_hat.scale * 1.75
 
 
 func _process(delta: float) -> void:

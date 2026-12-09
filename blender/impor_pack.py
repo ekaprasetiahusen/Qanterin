@@ -105,7 +105,13 @@ RIDE_GROUPS = {"Matic": ["Matic_1", "Matic_2", "Matic_3"],
 # kaki: (maju dari jok, tinggi pijakan, jarak samping)
 POLE_OUT = float(os.environ.get("QANTERIN_POLE_OUT", 0.25))
 POLE_BACK = float(os.environ.get("QANTERIN_POLE_BACK", 0.45))
-FEET = {"Matic": (0.42, 0.42, 0.15), "Bebek": (0.25, 0.36, 0.2), "Sport": (0.1, 0.44, 0.2)}
+# Blender: jarak dari tengah, posisi longitudinal, tinggi permukaan (meter).
+# Dek matic diukur dari profil dek; enam motor rangka terbuka mendapat pasak karet.
+FOOTREST = {
+    "Matic_1": (.137, .035, .372), "Matic_2": (.128, .04, .356), "Matic_3": (.175, -.015, .372),
+    "Bebek_1": (.183, -.13, .405), "Bebek_2": (.19, -.15, .415), "Bebek_3": (.183, -.14, .403),
+    "Sport_1": (.211, -.25, .485), "Sport_2": (.218, -.27, .495), "Sport_3": (.225, -.29, .51),
+}
 
 
 # ----------------------------------------------------------------------------- umum
@@ -276,7 +282,20 @@ def motor_points():
         if not hit:
             raise ValueError("Permukaan jok tidak ditemukan: " + name)
         surface = rootinv @ (body.matrix_world @ point)
-        pts[name] = (surface, grip, half, surface.z - seat.z)
+        fx, fy, fz = FOOTREST[name]
+        if name.startswith("Matic"):
+            heights = []
+            for sign in (-1, 1):
+                sample = Vector((sign * fx, fy, fz + .025))
+                probe = body.matrix_world.inverted() @ (root.matrix_world @ sample)
+                hit, point, _, _ = body.ray_cast(probe, Vector((0, 0, -1)))
+                if not hit:
+                    raise ValueError("Dek tidak ditemukan: " + name)
+                heights.append((rootinv @ (body.matrix_world @ point)).z)
+            if abs(heights[0] - heights[1]) > .001:
+                raise ValueError("Dek asimetris: " + name)
+            fz = sum(heights) / 2
+        pts[name] = (surface, grip, half, surface.z - seat.z, (fx, fy, fz))
     for o in objs.values():
         bpy.data.objects.remove(o, do_unlink=True)
     return pts
@@ -472,29 +491,53 @@ def _rotate_bone_world(arm, bone, angle, axis=Vector((1, 0, 0))):
     bpy.context.view_layer.update()
 
 
-def pose_leg(arm, side, ankle):
-    """Tekuk lutut ke depan/luar dengan panjang paha dan betis asli."""
-    thigh = "UpperLeg." + side
-    shin = "LowerLeg." + side
-    foot = "Foot." + side
-    hip = _world_bone(arm, thigh)
-    knee = _world_bone(arm, shin)
-    end = _world_bone(arm, foot)
-    upper, lower = (knee - hip).length, (end - knee).length
-    axis = (ankle - hip).normalized()
-    reach = min((ankle - hip).length, upper + lower - 0.001)
-    along = (upper * upper - lower * lower + reach * reach) / (2 * reach)
-    pole = Vector((0.45 if hip.x > 0 else -0.45, 1, 0))
-    bend = (pole - axis * pole.dot(axis)).normalized()
-    target_knee = hip + axis * along + bend * math.sqrt(max(0, upper * upper - along * along))
-    for bone, child, target in ((thigh, shin, target_knee), (shin, foot, hip + axis * reach)):
-        pb = arm.pose.bones[bone]
-        pivot = pb.head.copy()
-        old = arm.pose.bones[child].head - pivot
-        new = arm.matrix_world.inverted() @ target - pivot
-        rot = old.rotation_difference(new).to_matrix().to_4x4()
-        pb.matrix = Matrix.Translation(pivot) @ rot @ Matrix.Translation(-pivot) @ pb.matrix
+def sole_vertices(meshes, side):
+    """Bekukan indeks bidang kontak dari sepatu dalam rest pose."""
+    pts = []
+    for obj in meshes:
+        group = obj.vertex_groups.get("Foot." + side)
+        if group is None:
+            continue
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = ev.to_mesh()
+        for v in mesh.vertices:
+            if any(g.group == group.index and g.weight > .5 for g in obj.data.vertices[v.index].groups):
+                pts.append((obj, v.index, (ev.matrix_world @ v.co).z))
+        ev.to_mesh_clear()
+    low = min(z for _, _, z in pts)
+    return [(obj, i) for obj, i, z in pts if z < low + .008]
+
+
+def sole(vertices):
+    points = []
+    for obj in {obj for obj, _ in vertices}:
+        ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        mesh = ev.to_mesh()
+        points.extend(ev.matrix_world @ mesh.vertices[i].co for src, i in vertices if src == obj)
+        ev.to_mesh_clear()
+    center = sum(points, Vector()) / len(points)
+    center.z = min(v.z for v in points)
+    return center
+
+
+def pose_leg(arm, vertices, side, target, slope):
+    foot = arm.pose.bones["Foot." + side]
+    inv = arm.matrix_world.inverted()
+    # Foot adalah kontrol IK independen di bawah Bone. LowerLeg sudah memiliki IK.
+    # Memutar paha/betis manual akan ditimpa solver asli rig Quaternius.
+    m = inv @ Matrix.Rotation(slope, 4, "X") @ arm.matrix_world @ foot.bone.matrix_local
+    m.translation = foot.head.copy()
+    foot.matrix = m
+    bpy.context.view_layer.update()
+    for _ in range(5):
+        error = target - sole(vertices)
+        if error.length < .0005:
+            break
+        m = foot.matrix.copy()
+        m.translation += inv.to_3x3() @ error
+        foot.matrix = m
         bpy.context.view_layer.update()
+
 
 
 ARM_BONES = ("Shoulder", "UpperArm", "LowerArm")
@@ -620,6 +663,7 @@ def import_rider(name, path, height, prefix, motors):
     # kotak kepala saat diam (untuk helm), lalu diikutkan ke gerak tulang Head di tiap pose
     arm.data.pose_position = "REST"
     bpy.context.view_layer.update()
+    soles = {side: sole_vertices(meshes, side) for side in ("L", "R")}
     head_c, head_s = _head_info(arm, meshes)
     head_rest = arm.matrix_world @ arm.data.bones["Head"].matrix_local
     helm_rest = Matrix.Translation(head_c) @ Matrix.Diagonal((head_s.x, head_s.y, head_s.z, 1.0))
@@ -682,10 +726,14 @@ def import_rider(name, path, height, prefix, motors):
         # kepala tetap memandang ke depan
         _rotate_bone_world(arm, "Neck", math.radians(lean * 0.75))
         # kaki di pijakan
-        fy, fz, fx = FEET[group]
+        fx, fy, fz = motors[motor][4]
+        slope = {"Matic_1": -.0345, "Matic_2": -.0179, "Matic_3": -.0286}.get(motor, 0)
+        foot_targets = {}
         for side in ("L", "R"):
-            sx = 1.0 if _world_bone(arm, "UpperLeg." + side).x > 0 else -1.0
-            pose_leg(arm, side, Vector((sx * fx, fy, fz - seat.z)))
+            sx = 1 if _world_bone(arm, "UpperLeg." + side).x > 0 else -1
+            target = Vector((sx * fx, fy, fz)) - seat
+            foot_targets[side] = target
+            pose_leg(arm, soles[side], side, target, slope)
         # tangan ke setang dengan IK sementara; target digeser sampai telapak tepat di genggaman
         targets = []
         iks = {}
@@ -746,6 +794,11 @@ def import_rider(name, path, height, prefix, motors):
                 if c.type == "IK" and c.target and c.target.name.startswith("ik_"):
                     pb.constraints.remove(c)
         bpy.context.view_layer.update()
+        for side, target in foot_targets.items():
+            error = (sole(soles[side]) - target).length
+            if error > .002:
+                raise ValueError(f"Kontak sepatu meleset {error:.4f} m: {name} {motor} {side}")
+            print(f"[Kontak] {name} {motor} {side} {error:.5f}")
         head_pose = arm.matrix_world @ arm.pose.bones["Head"].matrix
         helm = TO_GODOT @ head_pose @ head_rest.inverted() @ helm_rest @ TO_GODOT.inverted()
         if CEK:
@@ -755,7 +808,7 @@ def import_rider(name, path, height, prefix, motors):
         # Godot: (x, y, z) Blender -> (x, z, -y)
         # matriks helm (kolom basis x, y, z lalu titik asal) di ruang kurir Godot
         cols = [helm.col[i][j] for i in range(4) for j in range(3)]
-        info[motor] = {"helm": [round(x, 5) for x in cols], "lean": lean, "seat_height": round(motors[motor][3], 5)}
+        info[motor] = {"helm": [round(x, 5) for x in cols], "lean": lean, "seat_height": round(motors[motor][3], 5), "footrest": [fx, fz, -fy]}
         print(f"[Impor]   {name} {motor}: condong {lean:.1f} derajat")
 
     for a in list(bpy.data.actions):

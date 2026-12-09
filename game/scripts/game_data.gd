@@ -34,6 +34,30 @@ var settings := {"music": 0.7, "sfx": 0.9, "steer": 1.0, "vibrate": true, "traff
 ## Garasi Gaya: item yang dimiliki & dipakai (lihat Catalog).
 var owned: Array[String] = []
 var equipped := {}
+var helmet_colors := {}
+
+
+func helmet_palette(id: String) -> Dictionary:
+	var palette: Dictionary = Catalog.item(id).get("palette", {}).duplicate()
+	if id == "helm_fullface" and owns("helm_emas"):
+		palette["Emas Pass"] = "e8b923"
+	return palette
+
+
+func helmet_color(id: String) -> String:
+	var palette := helmet_palette(id)
+	if palette.is_empty():
+		return ""
+	return String(helmet_colors.get(id, palette.values()[0]))
+
+
+func set_helmet_color(id: String, color: String) -> bool:
+	if not owns(id) or color not in helmet_palette(id).values():
+		return false
+	helmet_colors[id] = color
+	save_game()
+	changed.emit()
+	return true
 
 ## Quest harian.
 var quest_date := ""
@@ -316,12 +340,15 @@ func unequip(slot: String) -> void:
 func grant_item(id: String) -> void:
 	if not Catalog.item(id).is_empty() and not owns(id):
 		owned.append(id)
+	if id == "helm_emas" and not owns("helm_fullface"):
+		owned.append("helm_fullface")
 	var bonus := String(Catalog.item(id).get("bonus_helm", ""))
 	if bonus != "" and not owns(bonus):
 		owned.append(bonus)
 
 
 func _reset_cosmetics() -> void:
+	helmet_colors.clear()
 	owned.clear()
 	for id in Catalog.starter_items():
 		grant_item(id)
@@ -509,6 +536,7 @@ func save_game() -> void:
 		"upgrades": upgrades,
 		"settings": settings,
 		"owned": owned,
+		"helmet_colors": helmet_colors,
 		"equipped": equipped,
 		"quest_date": quest_date,
 		"quests": quests,
@@ -581,7 +609,19 @@ func load_game() -> void:
 	_reset_cosmetics()
 	for id in d.get("owned", []):
 		grant_item(String(id))
+	var saved_colors: Variant = d.get("helmet_colors", {})
+	if saved_colors is Dictionary:
+		for id in saved_colors:
+			if owns(id) and saved_colors[id] in helmet_palette(id).values():
+				helmet_colors[id] = saved_colors[id]
 	var eq: Dictionary = d.get("equipped", {})
+	var legacy_head := String(eq.get("kepala", ""))
+	if legacy_head == "helm_emas" and owns("helm_emas"):
+		eq["kepala"] = "helm_fullface"
+		helmet_colors["helm_fullface"] = "e8b923"
+	if legacy_head == "helm_putih":
+		eq["kepala"] = "helm_kuning"
+		helmet_colors["helm_kuning"] = "f4f4f4"
 	for slot: String in Catalog.SLOTS:
 		var id := String(eq.get(slot, equipped[slot]))
 		if id == "" and Catalog.SLOTS[slot]["optional"]:
@@ -614,6 +654,8 @@ func load_game() -> void:
 		pass_claimed_premium.clear()
 		for t in p.get("claimed_premium", []):
 			pass_claimed_premium.append(int(t))
+	if legacy_head in ["helm_emas", "helm_putih"]:
+		save_game()
 	for id in owned:
 		if Catalog.item(id).has("pasangan") and id not in d.get("owned", []):
 			save_game()

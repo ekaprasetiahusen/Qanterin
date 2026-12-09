@@ -14,6 +14,8 @@ var _selected := ""
 var _sel_name: Label
 var _sel_info: Label
 var _action: Button
+var _palette := HBoxContainer.new()
+var _color := ""
 
 
 func _ready() -> void:
@@ -39,7 +41,7 @@ func _ready() -> void:
 	left.add_theme_constant_override("separation", 8)
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(left)
-	_showcase = Showcase.new(GameData.equipped, Vector2(420, 420))
+	_showcase = Showcase.new(GameData.equipped, Vector2(390, 335))
 	left.add_child(_showcase)
 	_sel_name = UiKit.title("", 30)
 	left.add_child(_sel_name)
@@ -47,6 +49,8 @@ func _ready() -> void:
 	_sel_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sel_info.add_theme_color_override("font_color", UiTheme.CREAM)
 	left.add_child(_sel_info)
+	_palette.alignment = BoxContainer.ALIGNMENT_CENTER
+	left.add_child(_palette)
 	_action = UiKit.button("", Vector2(340, 72), 28)
 	_action.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_action.pressed.connect(_on_action)
@@ -117,14 +121,21 @@ func _select_tab(index: int) -> void:
 
 func _select_item(id: String) -> void:
 	_selected = id
+	_color = GameData.helmet_color(id)
 	if Reviews.SERVICES.has(id):
 		_showcase.set_equipped(GameData.equipped)
 		_refresh()
 		return
+	_preview()
+	_refresh()
+
+
+func _preview() -> void:
+	var id := _selected
 	var preview := GameData.equipped.duplicate()
 	preview[Catalog.item(id)["slot"]] = id
-	_showcase.set_equipped(preview)
-	_refresh()
+	preview["preview_color"] = _color
+	_showcase.set_equipped(preview, Catalog.item(id).get("slot") == "kepala")
 
 
 func _status(id: String) -> String:
@@ -141,6 +152,23 @@ func _status(id: String) -> String:
 
 
 func _refresh() -> void:
+	for child in _palette.get_children():
+		_palette.remove_child(child)
+		child.queue_free()
+	var choices := GameData.helmet_palette(_selected)
+	_palette.visible = not choices.is_empty()
+	for label in choices:
+		var hex := String(choices[label])
+		var button := UiKit.button(("✓ " if hex == _color else "") + String(label), Vector2(120, 46), 19)
+		var sample := GradientTexture2D.new()
+		var gradient := Gradient.new()
+		gradient.colors = PackedColorArray([Color(hex), Color(hex)])
+		sample.gradient = gradient
+		sample.width = 18
+		sample.height = 18
+		button.icon = sample
+		button.pressed.connect(_choose_color.bind(hex))
+		_palette.add_child(button)
 	_money_label.text = "Dompet Rp " + Hud.rupiah(GameData.money)
 	for c in _grid.get_children():
 		_grid.remove_child(c)
@@ -173,6 +201,8 @@ func _refresh() -> void:
 	_action.disabled = false
 	if equipped and Catalog.SLOTS[slot]["optional"]:
 		_action.text = "Lepas"
+	elif equipped and _color != GameData.helmet_color(_selected):
+		_action.text = "Simpan warna"
 	elif equipped:
 		_action.text = "Sedang Dipakai"
 		_action.disabled = true
@@ -266,6 +296,12 @@ func _confirm_service() -> void:
 	box.add_child(row)
 
 
+func _choose_color(hex: String) -> void:
+	_color = hex
+	_preview()
+	_refresh()
+
+
 func _on_action() -> void:
 	if Reviews.SERVICES.has(_selected):
 		_confirm_service()
@@ -278,5 +314,6 @@ func _on_action() -> void:
 		GameData.equip(_selected)
 	elif GameData.buy_item(_selected):
 		Sound.play("sukses")
+	if _color != "" and GameData.owns(_selected):
+		GameData.set_helmet_color(_selected, _color)
 	_select_item(_selected)
-	_showcase.set_equipped(GameData.equipped)

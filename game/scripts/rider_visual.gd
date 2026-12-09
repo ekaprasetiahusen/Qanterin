@@ -38,7 +38,7 @@ var wheels: Array[Node3D] = []
 var _wheel_r := 0.3
 var _t := 0.0
 var _pitch := 0.0
-var _lean_fwd := 0.0
+
 var _last_speed := 0.0
 var _ride := "Ride_Matic"
 
@@ -64,6 +64,11 @@ func apply(p_equipped: Dictionary) -> void:
 		var info := Catalog.item(String(equipped[slot]))
 		if info.has("color"):
 			colors[slot] = Color(String(info["color"]))
+
+	var helmet_id := String(equipped.get("kepala", ""))
+	var paint := String(equipped.get("preview_color", GameData.helmet_color(helmet_id)))
+	if paint != "":
+		colors["kepala"] = Color(paint)
 
 	body = Node3D.new()
 	body.name = "Body"
@@ -105,6 +110,19 @@ func apply(p_equipped: Dictionary) -> void:
 	rider.add_child(head)
 	var info: Dictionary = char_info(who).get(ride, {})
 	rider.position.y += float(info.get("seat_height", 0.0))
+	if info.has("footrest") and not ride.begins_with("Matic"):
+		var point: Array = info.footrest
+		# Pasak kiri dan kanan menempel pada rangka; titik pose tepat di permukaan atas.
+		for sign_x in [-1, 1]:
+			var peg := MeshInstance3D.new()
+			var pad := BoxMesh.new()
+			pad.size = Vector3(0.17, 0.035, 0.06)
+			peg.mesh = pad
+			var rubber := StandardMaterial3D.new()
+			rubber.albedo_color = Color("#353739")
+			peg.material_override = rubber
+			peg.position = Vector3(sign_x * (float(point[0]) - 0.045), float(point[1]) - pad.size.y / 2, point[2])
+			motor.add_child(peg)
 	if info.has("helm"):
 		var m: Array = info["helm"]
 		head.transform = Transform3D(Vector3(m[0], m[1], m[2]), Vector3(m[3], m[4], m[5]),
@@ -198,9 +216,7 @@ func animate(delta: float, speed: float, steer: float, max_speed := 18.0) -> voi
 	_pitch = lerpf(_pitch, clampf(accel * 0.006, -0.08, 0.06), 6.0 * delta)
 	body.rotation.x = _pitch
 	body.position.y = sin(_t * 17.0) * 0.012 * ratio + absf(sin(_t * 5.3)) * 0.01 * ratio
-	# Kurir condong sedikit ke depan saat ngebut, ke belakang saat rem mendadak.
-	_lean_fwd = lerpf(_lean_fwd, -0.04 * ratio - clampf(accel * 0.002, -0.04, 0.04), 5.0 * delta)
-	rider.rotation.x = _lean_fwd
+
 
 
 ## Gerakan santai saat diam (menu & garasi): napas pelan.
@@ -208,7 +224,7 @@ func idle(delta: float) -> void:
 	if body == null:
 		return
 	_t += delta
-	rider.rotation.x = sin(_t * 1.8) * 0.012
+	body.rotation.x = sin(_t * 1.8) * 0.006
 	if handlebar:
 		handlebar.rotation.y = 0.0
 	body.position.y = 0.0

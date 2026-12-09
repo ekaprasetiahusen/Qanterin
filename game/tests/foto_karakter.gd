@@ -2,6 +2,7 @@
 ## Foto cepat kurir & warga (untuk memeriksa pose, helm & warna setelah impor_pack.py diubah).
 ## Jalankan: godot --path . res://tests/foto_karakter.tscn  -> user://foto_karakter.png
 
+var bike_sheet := OS.get_environment("FOTO_PIJAKAN")
 var frame := 0
 var matrix_view := OS.get_environment("FOTO_MATRIKS")
 
@@ -24,6 +25,11 @@ func _ready() -> void:
 		for courier in Catalog.items_in_slots(["kurir"]):
 			for bike in Catalog.items_in_slots(["motor"]):
 				riders.append({"kurir": courier, "motor": bike, "kepala": Catalog.item(bike).bonus_helm})
+	if bike_sheet != "":
+		riders.clear()
+		for angle in 3:
+			for courier in Catalog.items_in_slots(["kurir"]):
+				riders.append({"kurir": courier, "motor": bike_sheet, "kepala": Catalog.item(bike_sheet).bonus_helm})
 	for i in riders.size():
 		var rv := RiderVisual.new(riders[i])
 		rv.position = Vector3(-3.3 + i * 2.2, 0, 0) if riders.size() < 5 else Vector3(-4.2 + i * 1.2, 0, -absf(i - 3.5) * 0.3)
@@ -34,9 +40,29 @@ func _ready() -> void:
 		if matrix_view != "":
 			rv.position = Vector3((i % 9 - 4) * 2.5, (1.5 - floori(i / 9.0)) * 2.35, 0)
 			rv.rotation.y = PI * (0.5 if matrix_view == "samping" else 0.75)
+		if bike_sheet != "":
+			rv.position = Vector3((i % 4 - 1.5) * 2.35, (1 - floori(i / 4.0)) * 1.95, 0)
+			rv.rotation.y = [PI / 2, -PI / 2, PI * .75][floori(i / 4.0)]
+			if OS.get_environment("TANDA_PIJAKAN") == "1":
+				var pose := RiderVisual.char_info(Catalog.item(riders[i].kurir).model)
+				var key := String(Catalog.item(bike_sheet).model).get_file().capitalize().replace(" ", "_")
+				var ref: Array = pose[key].footrest
+				for sign_x in [-1, 1]:
+					var dot := MeshInstance3D.new()
+					var sphere := SphereMesh.new()
+					sphere.radius = .015
+					sphere.height = .03
+					dot.mesh = sphere
+					var paint := StandardMaterial3D.new()
+					paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					paint.albedo_color = Color.CYAN
+					paint.no_depth_test = true
+					dot.material_override = paint
+					dot.position = Vector3(sign_x * float(ref[0]), ref[1], ref[2])
+					rv.body.add_child(dot)
 		add_child(rv)
 	var w: Node3D = (load("res://assets/models/pack/warga_wanita_2.glb") as PackedScene).instantiate()
-	w.visible = matrix_view == ""
+	w.visible = matrix_view == "" and bike_sheet == ""
 	w.position = Vector3(3.6, 0, 0.3)
 	w.rotation.y = PI * 0.9
 	add_child(w)
@@ -59,6 +85,11 @@ func _ready() -> void:
 	var cam := Camera3D.new()
 	cam.fov = 35
 	add_child(cam)
+	if bike_sheet != "":
+		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+		cam.size = maxf(5.95, 9.6 / get_viewport().get_visible_rect().size.aspect())
+		cam.look_at_from_position(Vector3(0, .88, 20), Vector3(0, .88, 0))
+		return
 	if matrix_view != "":
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 		cam.size = maxf(10, 23 / get_viewport().get_visible_rect().size.aspect())

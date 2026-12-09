@@ -76,6 +76,10 @@ Jalankan `blender -b --factory-startup -P blender/impor_pack.py -- kurir` untuk 
 
 Garasi Gaya menampilkan sembilan helm pasangan yang juga dapat dibeli terpisah. Motor awal, pembelian, dan hadiah membuka helm pasangannya. Helm yang sedang dipakai tetap mengikuti pilihan pemain. Gas dan Rem ditahan sambil mengemudi. Ketuk Ambil di warung dan Antar di tujuan.
 
+Palet warna tersedia di dalam setiap produk helm. Pilihan disimpan per produk saat pemain mengetuk Beli, Pakai, atau Simpan warna. Finis emas untuk helm full-face berasal dari hadiah Pass.
+
+Untuk memeriksa sol sepatu, jalankan scene foto dengan variabel lingkungan FOTO_PIJAKAN berisi ID motor (misalnya motor_bebek_retro). Empat kolom menampilkan keempat kurir. Tiga baris menampilkan kedua sisi dan sudut tiga-perempat. TANDA_PIJAKAN=1 menampilkan titik kontak berwarna sian. Generator menguji kedua sol setelah pose dibakar, dengan toleransi 2 mm.
+
 ## Kredit aset
 
 - Karakter, mobil, bus, dan bangunan: paket low-poly Quaternius (CC0, domain publik): Animated Men/Women Characters, Realistic Car Pack, Public Transport Pack, Buildings Pack.

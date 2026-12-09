@@ -71,7 +71,10 @@ func _process(_delta: float) -> void:
 			# Bikin hidup: animasi, kamera, partikel, suasana kota.
 			var rv: RiderVisual = motor._body_visual
 			_check(rv.wheels.size() == 2 and absf(rv.wheels[0].rotation.x) > 0.01, "roda motor berputar")
-			_check(absf(rv.rider.rotation.x) > 0.001, "kurir condong saat ngebut")
+			var anchor := rv.rider.transform
+			for speed in [16.0, 3.0, 0.0]:
+				rv.animate(0.016, speed, 0.8)
+				_check(rv.rider.transform.is_equal_approx(anchor), "posisi kurir terhadap pijakan tetap saat menikung dan mengerem")
 			var swinging := 0
 			for w in main.traffic.walkers:
 				if w.anim and w.anim.is_playing() and w.anim.current_animation == "Walk":
@@ -294,6 +297,29 @@ func _test_shop() -> void:
 	GameData.load_game()
 	GameData.load_game()
 	_check(GameData.owned.count("helm_sport_3") == 1 and GameData.money == 0 and GameData.equipped.kepala == "helm_matic_2", "migrasi save lama idempoten")
+	var shop := GarasiGaya.new()
+	add_child(shop)
+	shop._select_item("helm_bebek_3")
+	shop._choose_color("76492f")
+	_check(not GameData.owns("helm_bebek_3") and GameData.helmet_color("helm_bebek_3") == "e6c99b", "pratinjau cokelat tidak mengubah warna milik pemain")
+	GameData.money = 50000
+	shop._on_action()
+	_check(GameData.owns("helm_bebek_3") and GameData.helmet_color("helm_bebek_3") == "76492f", "pembelian helm mencakup warna pilihan")
+	shop._choose_color("e6c99b")
+	shop._on_action()
+	shop._select_item("helm_sport_3")
+	shop._choose_color("d62d38")
+	shop._on_action()
+	GameData.load_game()
+	_check(GameData.helmet_color("helm_bebek_3") == "e6c99b" and GameData.helmet_color("helm_sport_3") == "d62d38", "krem Retro dan merah Racing tersimpan terpisah")
+	GameData.grant_item("helm_putih")
+	GameData.equip("helm_putih")
+	GameData.load_game()
+	_check(GameData.equipped.kepala == "helm_kuning" and GameData.helmet_color("helm_kuning") == "f4f4f4" and GameData.owns("helm_putih"), "hak dan warna helm putih lama dipulihkan")
+	_check(not GameData.set_helmet_color("helm_fullface", "e8b923"), "emas memerlukan hak Pass")
+	GameData.grant_item("helm_emas")
+	_check(GameData.set_helmet_color("helm_fullface", "e8b923"), "hadiah Pass membuka lapisan emas")
+	shop.free()
 	GameData.reset_progress()
 	var gd := game_data
 	_check(gd.owns("motor_matic") and gd.equipped["motor"] == "motor_matic", "item awal dimiliki & dipakai")
