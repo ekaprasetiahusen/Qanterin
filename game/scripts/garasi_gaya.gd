@@ -10,9 +10,6 @@ var _money_label: Label
 var _grid: GridContainer
 var _tab_buttons: Array[Button] = []
 var _tab := 0
-var _browse := VBoxContainer.new()
-var _detail := CenterContainer.new()
-var _count := Label.new()
 var _selected := ""
 var _sel_name: Label
 var _sel_info: Label
@@ -26,7 +23,7 @@ func _ready() -> void:
 	UiKit.animate_in(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := ColorRect.new()
-	bg.color = Color("#141a2a")
+	bg.color = UiTheme.NAVY
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
@@ -35,16 +32,15 @@ func _ready() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 24)
 	add_child(margin)
-	margin.add_child(_browse)
-	_browse.add_theme_constant_override("separation", 16)
-	margin.add_child(_detail)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 24)
+	margin.add_child(row)
+
+	# Kiri: pratinjau + tombol aksi untuk item terpilih.
 	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 8)
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
-	_detail.add_child(left)
-	var back := UiKit.button("Kembali ke daftar", Vector2(260, 48), 22)
-	back.pressed.connect(_show_list)
-	left.add_child(back)
-	_detail.hide()
+	row.add_child(left)
 	_showcase = Showcase.new(GameData.equipped, Vector2(390, 335))
 	left.add_child(_showcase)
 	_sel_name = UiKit.title("", 30)
@@ -61,6 +57,11 @@ func _ready() -> void:
 	left.add_child(_action)
 
 	# Kanan: judul, tab kategori, kartu item.
+	var right := VBoxContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation", 12)
+	row.add_child(right)
+
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 16)
 	var title := UiKit.title("GARASI GAYA", 40)
@@ -69,12 +70,11 @@ func _ready() -> void:
 	header.add_child(title)
 	_money_label = UiKit.body("", 26)
 	_money_label.add_theme_color_override("font_color", UiTheme.YELLOW)
-	_money_label.add_theme_stylebox_override("normal", _panel(Color("#202840"), Color("#374465"), 26))
 	header.add_child(_money_label)
 	var close := UiKit.button("Tutup", Vector2(140, 60), 24)
 	close.pressed.connect(close_screen)
 	header.add_child(close)
-	_browse.add_child(header)
+	right.add_child(header)
 
 	var tabs := HFlowContainer.new()
 	tabs.add_theme_constant_override("h_separation", 8)
@@ -84,13 +84,12 @@ func _ready() -> void:
 		b.pressed.connect(_select_tab.bind(i))
 		tabs.add_child(b)
 		_tab_buttons.append(b)
-	_browse.add_child(tabs)
-	_browse.add_child(_count)
+	right.add_child(tabs)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_browse.add_child(scroll)
+	right.add_child(scroll)
 	_grid = GridContainer.new()
 	_grid.columns = 3
 	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -106,24 +105,10 @@ func close_screen() -> void:
 	queue_free()
 
 
-func _show_list() -> void:
-	_detail.hide()
-	_browse.show()
-
-
-func _open_product(id: String) -> void:
-	_select_item(id)
-	_browse.hide()
-	_detail.show()
-
-
 func _select_tab(index: int) -> void:
-	_show_list()
 	_tab = index
 	for i in _tab_buttons.size():
-		var color := UiTheme.ORANGE if i == index else Color("#252e48")
-		for state in ["normal", "hover", "pressed"]:
-			_tab_buttons[i].add_theme_stylebox_override(state, _panel(color, color, 12))
+		_tab_buttons[i].modulate = Color.WHITE if i == index else Color(0.75, 0.75, 0.8)
 	if Catalog.TABS[index].get("services", false):
 		_select_item(String(Reviews.SERVICES.keys()[0]))
 		return
@@ -195,7 +180,6 @@ func _refresh() -> void:
 		for id in Catalog.items_in_slots(Catalog.TABS[_tab]["slots"]):
 			_grid.add_child(_make_card(id))
 
-	_count.text = "%s · %d item" % [Catalog.TABS[_tab].name, _grid.get_child_count()]
 	if Reviews.SERVICES.has(_selected):
 		var svc: Dictionary = Reviews.SERVICES[_selected]
 		var price := GameData.service_price(_selected)
@@ -232,62 +216,30 @@ func _refresh() -> void:
 		_action.disabled = GameData.money < int(info["price"])
 
 
-func _panel(fill: Color, edge: Color, radius: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = edge
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(radius)
-	style.content_margin_left = 16
-	style.content_margin_right = 16
-	style.content_margin_top = 6
-	style.content_margin_bottom = 6
-	return style
-
-
 func _make_card(id: String) -> Button:
-	return _product_card(id, Catalog.item(id).name, _status(id))
-
-
-func _product_card(id: String, title: String, status: String) -> Button:
-	var card := Button.new()
-	card.custom_minimum_size = Vector2(210, 170)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.tooltip_text = title
-	var active := id == _selected
-	var panel := _panel(Color("#2a3451") if active else Color("#20283f"), UiTheme.YELLOW if active else Color("#344264"), 18)
-	for state in ["normal", "pressed", "hover"]:
-		card.add_theme_stylebox_override(state, panel)
-	var stack := VBoxContainer.new()
-	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(stack)
-	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stack.alignment = BoxContainer.ALIGNMENT_CENTER
-	stack.add_theme_constant_override("separation", 6)
-	var icon := TextureRect.new()
 	var info := Catalog.item(id)
-	var slot := String(info.get("slot", "layanan"))
-	var glyph := id if slot == "kurir" else slot
-	icon.texture = load("res://assets/ui/garasi/%s.svg" % glyph)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.custom_minimum_size = Vector2(64, 62)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var card := UiKit.button("%s\n%s" % [info["name"], _status(id)], Vector2(220, 104), 20)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(1, 1, 1, 0.08)
+	normal.set_corner_radius_all(16)
+	normal.set_border_width_all(4 if id == _selected else 2)
+	normal.border_color = UiTheme.YELLOW if id == _selected else Color(1, 1, 1, 0.2)
+	if GameData.equipped.get(info["slot"], "") == id:
+		normal.bg_color = Color(UiTheme.ORANGE, 0.45)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		card.add_theme_stylebox_override(state, normal)
+	if not GameData.owns(id) and info.has("reward"):
+		card.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
 	if info.has("color"):
-		icon.modulate = Color(info.color)
-	stack.add_child(icon)
-	var name_label := UiKit.body(title, 23)
-	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	stack.add_child(name_label)
-	var badge := UiKit.body(status, 18)
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var tint := Color("#64deb0") if status == "Dipakai" else (Color("#87b6ff") if status == "Dimiliki" else UiTheme.YELLOW)
-	badge.add_theme_stylebox_override("normal", _panel(tint, tint, 18))
-	badge.add_theme_color_override("font_color", Color("#131927"))
-	stack.add_child(badge)
-	card.pressed.connect(_open_product.bind(id))
+		var swatch := ColorRect.new()
+		swatch.color = Color(String(info["color"]))
+		swatch.size = Vector2(26, 26)
+		swatch.position = Vector2(10, 10)
+		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(swatch)
+	card.pressed.connect(_select_item.bind(id))
 	return card
 
 
@@ -301,7 +253,18 @@ func open_services() -> void:
 func _make_service_card(id: String) -> Button:
 	var usable := GameData.service_usable(id)
 	var status := "Rp " + Hud.rupiah(GameData.service_price(id)) if usable else "Belum bisa dipakai"
-	return _product_card(id, Reviews.SERVICES[id].name, status)
+	var card := UiKit.button("%s\n%s" % [Reviews.SERVICES[id]["name"], status], Vector2(220, 104), 20)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(1, 1, 1, 0.08)
+	normal.set_corner_radius_all(16)
+	normal.set_border_width_all(4 if id == _selected else 2)
+	normal.border_color = UiTheme.YELLOW if id == _selected else Color(1, 1, 1, 0.2)
+	for state in ["normal", "hover", "pressed", "hover_pressed"]:
+		card.add_theme_stylebox_override(state, normal)
+	card.pressed.connect(_select_item.bind(id))
+	return card
 
 
 ## Item Layanan dipakai langsung, jadi minta konfirmasi dulu.
