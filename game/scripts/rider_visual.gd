@@ -164,7 +164,14 @@ static func char_info(who: String) -> Dictionary:
 func _start_pose() -> void:
 	if anim and anim.is_inside_tree() and anim.has_animation(_ride):
 		anim.play(_ride)
-		anim.seek(0.0, true)
+		anim.pause()
+		_pose_steering(0.0)
+
+
+## Klip Ride menyimpan kiri, lurus, kanan pada jarak waktu yang sama.
+func _pose_steering(angle: float) -> void:
+	if anim and anim.assigned_animation == _ride:
+		anim.seek(anim.current_animation_length * clampf(0.5 + angle / 0.24, 0.0, 1.0), true)
 
 
 ## Jumlah bagian model yang terpasang (untuk uji otomatis).
@@ -211,7 +218,8 @@ func animate(delta: float, speed: float, steer: float, max_speed := 18.0) -> voi
 	for w in wheels:
 		w.rotation.x -= speed / _wheel_r * delta
 	if handlebar:
-		handlebar.rotation.y = lerpf(handlebar.rotation.y, -steer * 0.12, 8.0 * delta)   # kecil: tangan tetap di setang
+		handlebar.rotation.y = lerpf(handlebar.rotation.y, -steer * 0.12, minf(8.0 * delta, 1.0))
+		_pose_steering(handlebar.rotation.y)
 	# Suspensi: hidung naik saat gas, turun saat rem, plus getaran jalan.
 	_pitch = lerpf(_pitch, clampf(accel * 0.006, -0.08, 0.06), 6.0 * delta)
 	body.rotation.x = _pitch
@@ -227,6 +235,7 @@ func idle(delta: float) -> void:
 	body.rotation.x = sin(_t * 1.8) * 0.006
 	if handlebar:
 		handlebar.rotation.y = 0.0
+		_pose_steering(0.0)
 	body.position.y = 0.0
 
 

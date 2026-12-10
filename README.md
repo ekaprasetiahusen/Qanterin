@@ -72,13 +72,13 @@ docs/      Dokumen desain dan aset toko Play Store
 
 ## Jok, helm, dan kontrol pengantaran
 
-Jalankan `blender -b --factory-startup -P blender/impor_pack.py -- kurir` untuk membangun ulang pose tanpa mengekspor ulang warga. Permukaan jok diukur pada mesh di titik pengemudi. Data `seat_height` menyimpan selisih tinggi terhadap penanda jok. Untuk memeriksa empat kurir × sembilan motor, jalankan scene `tests/foto_karakter.tscn` dengan `FOTO_MATRIKS=samping` atau `FOTO_MATRIKS=serong`.
+Jalankan `blender -b --factory-startup -P blender/impor_pack.py -- kurir` untuk membangun ulang pose tanpa mengekspor ulang warga. Permukaan jok diukur pada mesh di titik pengemudi. Klip Ride menggunakan lima sampel sudut kemudi dari −0,12 hingga +0,12 radian pada 24 fps. Godot memilih waktu klip sesuai sudut aktual setang. Data `seat_height` menyimpan selisih tinggi terhadap penanda jok. Untuk memeriksa empat kurir × sembilan motor, jalankan scene `tests/foto_karakter.tscn` dengan `FOTO_MATRIKS=samping` atau `FOTO_MATRIKS=serong`.
 
 Garasi Gaya menampilkan sembilan helm pasangan yang juga dapat dibeli terpisah. Motor awal, pembelian, dan hadiah membuka helm pasangannya. Helm yang sedang dipakai tetap mengikuti pilihan pemain. Gas dan Rem ditahan sambil mengemudi. Ketuk Ambil di warung dan Antar di tujuan.
 
 Palet warna tersedia di dalam setiap produk helm. Pilihan disimpan per produk saat pemain mengetuk Beli, Pakai, atau Simpan warna. Finis emas untuk helm full-face berasal dari hadiah Pass.
 
-Untuk memeriksa sol sepatu, jalankan scene foto dengan variabel lingkungan FOTO_PIJAKAN berisi ID motor (misalnya motor_bebek_retro). Empat kolom menampilkan keempat kurir. Tiga baris menampilkan kedua sisi dan sudut tiga-perempat. TANDA_PIJAKAN=1 menampilkan titik kontak berwarna sian. Generator menguji kedua sol setelah pose dibakar, dengan toleransi 2 mm.
+Untuk memeriksa sol sepatu, jalankan scene foto dengan variabel lingkungan FOTO_PIJAKAN berisi ID motor (misalnya motor_bebek_retro). Empat kolom menampilkan keempat kurir. Tiga baris menampilkan kedua sisi dan sudut tiga-perempat. TANDA_PIJAKAN=1 menampilkan sol (sian), jok (hijau), dan grip (magenta). FOTO_BELAKANG=1 memilih tampak belakang. Generator menguji kedua sol setelah pose dibakar, dengan toleransi 2 mm.
 
 ## Kredit aset
 

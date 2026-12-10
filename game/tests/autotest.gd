@@ -235,6 +235,7 @@ func _process(_delta: float) -> void:
 			menu = load("res://scenes/menu.tscn").instantiate()
 			add_child(menu)
 		170:
+			_test_steering_fit()
 			_test_shop()
 			_test_quests()
 			_test_pass()
@@ -336,6 +337,68 @@ func _touch(controls: TouchControls, id: int, pos: Vector2, down: bool, cancel :
 	event.pressed = down
 	event.canceled = cancel
 	controls._input(event)
+
+
+## Ambil verteks telapak dan jari dari mesh GLB; jahitan UV dapat menduplikasi verteks.
+func _glove_samples(mesh: MeshInstance3D, skeleton: Skeleton3D) -> Dictionary:
+	var samples := {"L": {}, "R": {}}
+	var skin := mesh.skin
+	var bones := []
+	for i in skin.get_bind_count():
+		var index := skeleton.find_bone(skin.get_bind_name(i))
+		bones.append(index if index >= 0 else skin.get_bind_bone(i))
+	for surface in mesh.mesh.get_surface_count():
+		var data := mesh.mesh.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = data[Mesh.ARRAY_VERTEX]
+		var ids: PackedInt32Array = data[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = data[Mesh.ARRAY_WEIGHTS]
+		var stride := weights.size() / vertices.size()
+		for v in vertices.size():
+			var hand := {"L": 0.0, "R": 0.0}
+			var influences := []
+			for j in stride:
+				var weight := weights[v * stride + j]
+				if weight <= 0:
+					continue
+				var bind := ids[v * stride + j]
+				var bone: int = bones[bind]
+				var label := String(skeleton.get_bone_name(bone))
+				if label.get_slice(".", 0) in ["Palm", "MiddleHand", "Fingers", "Thumb1", "Thumb2"]:
+					hand[label.right(1)] += weight
+				influences.append([bone, skin.get_bind_pose(bind) * vertices[v], weight])
+			for side in hand:
+				if hand[side] > .5:
+					samples[side][vertices[v]] = influences
+	return samples
+
+
+func _test_steering_fit() -> void:
+	var worst := 0.0
+	var worst_pair := ""
+	for courier in Catalog.items_in_slots(["kurir"]):
+		for bike in Catalog.items_in_slots(["motor"]):
+			var rv := RiderVisual.new({"kurir": courier, "motor": bike})
+			add_child(rv)
+			var sk := rv.character.find_children("*", "Skeleton3D", true, false)[0] as Skeleton3D
+			var mesh := rv.character.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+			var samples := _glove_samples(mesh, sk)
+			var grip := rv.handlebar.find_child("*_Grip", true, false) as Node3D
+			for steer in [-1.0, -.5, 0.0, .5, 1.0]:
+				rv.animate(.125, 15.0 * steer, steer)
+				for side in samples:
+					var center := Vector3.ZERO
+					for influences in samples[side].values():
+						for entry in influences:
+							center += (sk.get_bone_global_pose(entry[0]) * Vector3(entry[1])) * float(entry[2])
+					center = sk.to_global(center / samples[side].size())
+					var sx := signf(grip.to_local(center).x)
+					var target := grip.position + Vector3.RIGHT * sx * (grip.scale.x + .005)
+					var err := center.distance_to(rv.handlebar.to_global(target))
+					if err > worst:
+						worst = err
+						worst_pair = "%s/%s/%s/%s" % [courier, bike, side, steer]
+			rv.free()
+	_check(worst < .006, "36 pose: pusat mesh tangan ke grip saat belok dan suspensi (maks %.2f mm %s)" % [worst * 1000, worst_pair])
 
 
 func _test_shop() -> void:

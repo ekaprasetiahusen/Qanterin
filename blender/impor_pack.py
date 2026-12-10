@@ -258,6 +258,29 @@ def import_motors():
             print("[Impor] motor", f.lower())
 
 
+def cushion_surface(body, rootinv, seat):
+    from mathutils.bvhtree import BVHTree
+    transform = rootinv @ body.matrix_world
+    verts = [transform @ v.co for v in body.data.vertices]
+    faces = []
+    for poly in body.data.polygons:
+        mat = body.data.materials[poly.material_index]
+        center = transform @ poly.center
+        if (mat.name.split(".")[0] in ("Black", "Leather") and
+                abs(center.y - seat.y) < .85 and abs(center.z - seat.z) < .22 and poly.normal.z > .25):
+            faces.append(tuple(poly.vertices))
+    return BVHTree.FromPolygons(verts, faces)
+
+
+def seat_gap(cushion, seat, patch):
+    contact = seat + sole(patch)
+    start = Vector((contact.x, contact.y, seat.z + .24))
+    hit = cushion.ray_cast(start, Vector((0, 0, -1)))[0]
+    if hit is None:
+        raise ValueError("Panggul di luar permukaan jok")
+    return contact.z - hit.z
+
+
 def motor_points():
     """Posisi jok & genggaman setang tiap motor (dari Motorcycles.blend)."""
     with bpy.data.libraries.load(os.path.join(MOTOR, "Blends", "Motorcycles.blend"), link=False) as (src, dst):
@@ -275,6 +298,16 @@ def motor_points():
         g = objs[name + "_Grip"]
         grip = rootinv @ g.matrix_world.translation
         half = g.matrix_world.to_scale().x
+        bar = objs[name + "_Handlebar"]
+        pivot = rootinv @ bar.matrix_world.translation
+        # Ambil kedua cincin karet dari mesh setang; pusat marker lama 5 mm ke dalam.
+        frame = rootinv @ bar.matrix_world
+        rubber = [frame @ v.co for v in bar.data.vertices]
+        ring = [v.x for v in rubber if abs(v.x - half) < .065 and
+                abs(math.hypot(v.y - grip.y, v.z - grip.z) - .03) < .001]
+        if not ring:
+            raise ValueError("Grip tidak ditemukan: " + name)
+        half = (min(ring) + max(ring)) / 2
         # Ukur permukaan mesh tepat di bawah penanda pengemudi, termasuk jok bertingkat.
         body = objs[name + "_Body"]
         probe = body.matrix_world.inverted() @ (root.matrix_world @ (seat + Vector((0, 0, 0.3))))
@@ -295,7 +328,7 @@ def motor_points():
             if abs(heights[0] - heights[1]) > .001:
                 raise ValueError("Dek asimetris: " + name)
             fz = sum(heights) / 2
-        pts[name] = (surface, grip, half, surface.z - seat.z, (fx, fy, fz))
+        pts[name] = (surface, grip, half, surface.z - seat.z, (fx, fy, fz), pivot, cushion_surface(body, rootinv, seat))
     for o in objs.values():
         bpy.data.objects.remove(o, do_unlink=True)
     return pts
@@ -463,7 +496,7 @@ def _head_info(arm, meshes):
     return (lo + hi) / 2, hi - lo
 
 
-def _butt(arm, meshes):
+def _butt(arm, meshes, patch=None):
     """Titik terbawah pantat saat duduk (dunia)."""
     dg = bpy.context.evaluated_depsgraph_get()
     hips = _world_bone(arm, "Hips")
@@ -476,6 +509,8 @@ def _butt(arm, meshes):
             weights = sum(g.weight for g in o.data.vertices[v.index].groups
                           if o.vertex_groups[g.group].name in ("Hips", "UpperLeg.L", "UpperLeg.R"))
             if weights > 0.5 and abs(p.x - hips.x) < 0.12 and abs(p.y - hips.y) < 0.12 and p.z > hips.z - 0.3:
+                if patch is not None and abs(p.x - hips.x) < .085 and p.y <= hips.y + .02:
+                    patch.append((o, v.index, p.z))
                 if best is None or p.z < best.z:
                     best = p.copy()
         ev.to_mesh_clear()
@@ -684,8 +719,6 @@ def import_rider(name, path, height, prefix, motors):
         if z < low:
             sit_frame, low = fr, z
     for motor in sum(RIDE_GROUPS.values(), []):
-        group = next(g for g, ns in RIDE_GROUPS.items() if motor in ns)
-        names = [motor]
         # mulai dari pose duduk bawaan
         use_action(arm, sit)
         for pb in arm.pose.bones:
@@ -701,14 +734,17 @@ def import_rider(name, path, height, prefix, motors):
         # geser karakter supaya pantat tepat di titik asal (= titik jok motor)
         arm.location = (0, 0, 0)
         bpy.context.view_layer.update()
-        butt = _butt(arm, meshes)
+        patch = []
+        butt = _butt(arm, meshes, patch)
+        low = min(z for _, _, z in patch)
+        pelvis_patch = [(o, i) for o, i, z in patch if z < low + .008]
         arm.location = -butt
         bpy.context.view_layer.update()
 
-        seat = sum((motors[n][0] for n in names), Vector()) / len(names)
+        seat = motors[motor][0]
         # Target IK relatif terhadap titik kontak pada jok pengemudi.
-        grip = sum((motors[n][1] for n in names), Vector()) / len(names) - seat
-        half = sum(motors[n][2] for n in names) / len(names)
+        grip = motors[motor][1] - seat
+        half = motors[motor][2]
         # pergelangan sedikit di belakang genggaman
         wrists = {"L": None, "R": None}
         for side in wrists:
@@ -734,6 +770,18 @@ def import_rider(name, path, height, prefix, motors):
             target = Vector((sx * fx, fy, fz)) - seat
             foot_targets[side] = target
             pose_leg(arm, soles[side], side, target, slope)
+        # Setelah IK kaki, ukur kembali bantalan panggul yang sama, bukan paha/betis.
+        for _ in range(6):
+            gap = seat_gap(motors[motor][6], seat, pelvis_patch)
+            if abs(gap) < .0005:
+                break
+            pelvis = arm.pose.bones["Body"]
+            m = pelvis.matrix.copy()
+            m.translation -= arm.matrix_world.inverted().to_3x3() @ Vector((0, 0, gap))
+            pelvis.matrix = m
+            bpy.context.view_layer.update()
+            for side, target in foot_targets.items():
+                pose_leg(arm, soles[side], side, target, slope)
         # tangan ke setang dengan IK sementara; target digeser sampai telapak tepat di genggaman
         targets = []
         iks = {}
@@ -768,14 +816,36 @@ def import_rider(name, path, height, prefix, motors):
                     best = (d, ang)
             c.pole_angle = math.radians(best[1])
         bpy.context.view_layer.update()
-        for _ in range(4):
-            for side, t in iks.items():
-                sx = 1.0 if wrists[side].x > 0 else -1.0
-                want = grip + Vector((sx * half, 0.0, 0.0))
-                t.location += want - _hand_center(arm, meshes, side)
-            bpy.context.view_layer.update()
-
-        # bakar pose jadi aksi satu frame
+        pivot = motors[motor][5] - seat
+        # Sampel setang pada lima sudut. Kepala, badan, kaki memakai satu pose.
+        arm_names = [bone + "." + side for side in iks for bone in ("UpperArm", "LowerArm", "Palm")]
+        samples = {}
+        hand_errors = []
+        palm_orient = {}
+        for angle in (0, -.12, -.06, .06, .12):
+            turn = Matrix.Rotation(angle, 3, "Z")
+            for _ in range(12):
+                for side, t in iks.items():
+                    sx = 1 if wrists[side].x > 0 else -1
+                    want = pivot + turn @ (grip + Vector((sx * half, 0, 0)) - pivot)
+                    t.location += want - _hand_center(arm, meshes, side)
+                bpy.context.view_layer.update()
+                if angle:
+                    for side in iks:
+                        palm = arm.pose.bones["Palm." + side]
+                        m = arm.matrix_world.inverted() @ Matrix.Rotation(angle, 4, "Z") @ palm_orient[side]
+                        m.translation = palm.head.copy()
+                        palm.matrix = m
+                    bpy.context.view_layer.update()
+            for side in iks:
+                palm = arm.pose.bones["Palm." + side]
+                if not angle:
+                    palm_orient[side] = arm.matrix_world @ palm.matrix
+                sx = 1 if wrists[side].x > 0 else -1
+                want = pivot + turn @ (grip + Vector((sx * half, 0, 0)) - pivot)
+                hand_errors.append((_hand_center(arm, meshes, side) - want).length)
+            samples[angle] = {n: arm.pose.bones[n].matrix.copy() for n in arm_names}
+        # Bakar basis pose; lima sampel lengan disisipkan setelah IK temporer dilepas.
         bpy.context.view_layer.objects.active = arm
         deselect()
         arm.select_set(True)
@@ -794,6 +864,16 @@ def import_rider(name, path, height, prefix, motors):
                 if c.type == "IK" and c.target and c.target.name.startswith("ik_"):
                     pb.constraints.remove(c)
         bpy.context.view_layer.update()
+        for frame, angle in enumerate((-.12, -.06, 0, .06, .12)):
+            scene.frame_set(frame)
+            for n in arm_names:
+                pb = arm.pose.bones[n]
+                pb.matrix = samples[angle][n]
+                bpy.context.view_layer.update()
+                for prop in ("location", "rotation_quaternion", "scale"):
+                    pb.keyframe_insert(data_path=prop, frame=frame, group=n)
+        scene.frame_set(2)
+        print(f"[Fit] {name} {motor} jok={seat_gap(motors[motor][6], seat, pelvis_patch):.5f} tangan={max(hand_errors):.5f}")
         for side, target in foot_targets.items():
             error = (sole(soles[side]) - target).length
             if error > .002:

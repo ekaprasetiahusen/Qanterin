@@ -43,23 +43,17 @@ func _ready() -> void:
 		if bike_sheet != "":
 			rv.position = Vector3((i % 4 - 1.5) * 2.35, (1 - floori(i / 4.0)) * 1.95, 0)
 			rv.rotation.y = [PI / 2, -PI / 2, PI * .75][floori(i / 4.0)]
+			if OS.get_environment("FOTO_BELAKANG") == "1":
+				rv.rotation.y = 0
 			if OS.get_environment("TANDA_PIJAKAN") == "1":
 				var pose := RiderVisual.char_info(Catalog.item(riders[i].kurir).model)
 				var key := String(Catalog.item(bike_sheet).model).get_file().capitalize().replace(" ", "_")
 				var ref: Array = pose[key].footrest
+				_mark(rv.body, rv.rider.position, Color.LIME_GREEN)
+				var grip := rv.handlebar.find_child("*_Grip", true, false) as Node3D
 				for sign_x in [-1, 1]:
-					var dot := MeshInstance3D.new()
-					var sphere := SphereMesh.new()
-					sphere.radius = .015
-					sphere.height = .03
-					dot.mesh = sphere
-					var paint := StandardMaterial3D.new()
-					paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					paint.albedo_color = Color.CYAN
-					paint.no_depth_test = true
-					dot.material_override = paint
-					dot.position = Vector3(sign_x * float(ref[0]), ref[1], ref[2])
-					rv.body.add_child(dot)
+					_mark(rv.body, Vector3(sign_x * float(ref[0]), ref[1], ref[2]), Color.CYAN)
+					_mark(rv.handlebar, grip.position + Vector3.RIGHT * sign_x * (grip.scale.x + 0.005), Color.MAGENTA)
 		add_child(rv)
 	var w: Node3D = (load("res://assets/models/pack/warga_wanita_2.glb") as PackedScene).instantiate()
 	w.visible = matrix_view == "" and bike_sheet == ""
@@ -99,6 +93,21 @@ func _ready() -> void:
 		cam.look_at_from_position(Vector3(0, 1.75, 2.4), Vector3(0, 1.25, 0))
 		return
 	cam.look_at_from_position(Vector3(0.4, 2.0, 7.5) if OS.get_environment("FOTO_DEKAT") == "" else Vector3(-0.2, 1.9, 3.2), Vector3(0.4, 0.9, 0) if OS.get_environment("FOTO_DEKAT") == "" else Vector3(-0.2, 1.4, 0))
+
+
+func _mark(parent: Node3D, point: Vector3, tint: Color) -> void:
+	var dot := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = .014
+	sphere.height = .028
+	dot.mesh = sphere
+	var paint := StandardMaterial3D.new()
+	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	paint.albedo_color = tint
+	paint.no_depth_test = true
+	dot.material_override = paint
+	dot.position = point
+	parent.add_child(dot)
 
 
 func _process(_delta: float) -> void:
