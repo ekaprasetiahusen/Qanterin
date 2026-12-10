@@ -249,10 +249,19 @@ func _process(_delta: float) -> void:
 		190:
 			_shot("07_garasi")
 			var shop: GarasiGaya = menu._screen
-			shop._select_tab(Catalog.TABS.size() - 1)
-			shop._select_item("lampu_sorot")
+			var before := GameData.equipped.duplicate()
+			var money := GameData.money
+			shop._select_item("kurir_wanita")
+			shop._select_tab(1)
+			shop._select_item("motor_bebek_retro")
+			shop._select_tab(3)
+			shop._select_item("helm_bebek_3")
+			var visual := shop._showcase.rider
+			_check(visual.is_visible_in_tree() and visual.equipped.kurir == "kurir_wanita" and visual.equipped.motor == "motor_bebek_retro" and visual.equipped.kepala == "helm_bebek_3", "pratinjau kurir, motor dan helm tampil bersama")
+			_check(shop._grid.is_visible_in_tree() and GameData.equipped == before and GameData.money == money, "memilih kartu hanya mengubah pratinjau")
+
 		200:
-			_shot("08_garasi_aksesoris")
+			_shot("08_garasi_helm")
 			menu._screen.close_screen()
 		205:
 			menu._open_screen(QuestPassScreen)

@@ -9,6 +9,9 @@ var _showcase: Showcase
 var _money_label: Label
 var _grid: GridContainer
 var _tab_buttons: Array[Button] = []
+var _count := Label.new()
+var _outfit := {}
+var _preview_colors := {}
 var _tab := 0
 var _selected := ""
 var _sel_name: Label
@@ -20,6 +23,7 @@ var _color := ""
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_outfit = GameData.equipped.duplicate()
 	UiKit.animate_in(self)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := ColorRect.new()
@@ -80,11 +84,13 @@ func _ready() -> void:
 	tabs.add_theme_constant_override("h_separation", 8)
 	tabs.add_theme_constant_override("v_separation", 8)
 	for i in Catalog.TABS.size():
-		var b := UiKit.button(String(Catalog.TABS[i]["name"]), Vector2(0, 54), 22)
+		var b := UiKit.button(String(Catalog.TABS[i]["name"]), Vector2(0, 50), 19)
 		b.pressed.connect(_select_tab.bind(i))
 		tabs.add_child(b)
 		_tab_buttons.append(b)
 	right.add_child(tabs)
+	_count.add_theme_font_size_override("font_size", 19)
+	right.add_child(_count)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -96,6 +102,7 @@ func _ready() -> void:
 	_grid.add_theme_constant_override("h_separation", 12)
 	_grid.add_theme_constant_override("v_separation", 12)
 	scroll.add_child(_grid)
+	scroll.resized.connect(func(): _grid.columns = 3 if scroll.size.x >= 700 and size.aspect() >= 1.55 else 2)
 
 	_select_tab(0)
 
@@ -108,12 +115,14 @@ func close_screen() -> void:
 func _select_tab(index: int) -> void:
 	_tab = index
 	for i in _tab_buttons.size():
-		_tab_buttons[i].modulate = Color.WHITE if i == index else Color(0.75, 0.75, 0.8)
+		var fill := UiTheme.ORANGE if i == index else Color("#252e48")
+		for state in ["normal", "hover", "pressed"]:
+			_tab_buttons[i].add_theme_stylebox_override(state, _panel(fill, fill, 12))
 	if Catalog.TABS[index].get("services", false):
 		_select_item(String(Reviews.SERVICES.keys()[0]))
 		return
 	var slots: Array = Catalog.TABS[index]["slots"]
-	var first := String(GameData.equipped.get(slots[0], ""))
+	var first := String(_outfit.get(slots[0], ""))
 	if first == "":
 		first = Catalog.items_in_slots(slots)[0]
 	_select_item(first)
@@ -121,9 +130,8 @@ func _select_tab(index: int) -> void:
 
 func _select_item(id: String) -> void:
 	_selected = id
-	_color = GameData.helmet_color(id)
+	_color = String(_preview_colors.get(id, GameData.helmet_color(id)))
 	if Reviews.SERVICES.has(id):
-		_showcase.set_equipped(GameData.equipped)
 		_refresh()
 		return
 	_preview()
@@ -132,10 +140,13 @@ func _select_item(id: String) -> void:
 
 func _preview() -> void:
 	var id := _selected
-	var preview := GameData.equipped.duplicate()
-	preview[Catalog.item(id)["slot"]] = id
-	preview["preview_color"] = _color
-	_showcase.set_equipped(preview, Catalog.item(id).get("slot") == "kepala")
+	_outfit[Catalog.item(id).slot] = id
+	if Catalog.item(id).slot == "kepala":
+		_preview_colors[id] = _color
+	var preview := _outfit.duplicate()
+	var helmet := String(preview.get("kepala", ""))
+	preview["preview_color"] = _preview_colors.get(helmet, GameData.helmet_color(helmet))
+	_showcase.set_equipped(preview)
 
 
 func _status(id: String) -> String:
@@ -180,6 +191,7 @@ func _refresh() -> void:
 		for id in Catalog.items_in_slots(Catalog.TABS[_tab]["slots"]):
 			_grid.add_child(_make_card(id))
 
+	_count.text = "%s · %d item" % [Catalog.TABS[_tab].name, _grid.get_child_count()]
 	if Reviews.SERVICES.has(_selected):
 		var svc: Dictionary = Reviews.SERVICES[_selected]
 		var price := GameData.service_price(_selected)
@@ -216,29 +228,61 @@ func _refresh() -> void:
 		_action.disabled = GameData.money < int(info["price"])
 
 
+func _panel(fill: Color, edge: Color, radius: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = edge
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(radius)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 6
+	style.content_margin_bottom = 6
+	return style
+
+
 func _make_card(id: String) -> Button:
-	var info := Catalog.item(id)
-	var card := UiKit.button("%s\n%s" % [info["name"], _status(id)], Vector2(220, 104), 20)
+	return _product_card(id, Catalog.item(id).name, _status(id))
+
+
+func _product_card(id: String, title: String, status: String) -> Button:
+	var card := Button.new()
+	card.custom_minimum_size = Vector2(190, 164)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(1, 1, 1, 0.08)
-	normal.set_corner_radius_all(16)
-	normal.set_border_width_all(4 if id == _selected else 2)
-	normal.border_color = UiTheme.YELLOW if id == _selected else Color(1, 1, 1, 0.2)
-	if GameData.equipped.get(info["slot"], "") == id:
-		normal.bg_color = Color(UiTheme.ORANGE, 0.45)
-	for state in ["normal", "hover", "pressed", "hover_pressed"]:
-		card.add_theme_stylebox_override(state, normal)
-	if not GameData.owns(id) and info.has("reward"):
-		card.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+	card.tooltip_text = title
+	var active := id == _selected
+	var panel := _panel(Color("#2a3451") if active else Color("#20283f"), UiTheme.YELLOW if active else Color("#344264"), 18)
+	for state in ["normal", "pressed", "hover"]:
+		card.add_theme_stylebox_override(state, panel)
+	var stack := VBoxContainer.new()
+	stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(stack)
+	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	stack.add_theme_constant_override("separation", 6)
+	var icon := TextureRect.new()
+	var info := Catalog.item(id)
+	var slot := String(info.get("slot", "layanan"))
+	var glyph := id if slot == "kurir" else slot
+	icon.texture = load("res://assets/ui/garasi/%s.svg" % glyph)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.custom_minimum_size = Vector2(64, 62)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if info.has("color"):
-		var swatch := ColorRect.new()
-		swatch.color = Color(String(info["color"]))
-		swatch.size = Vector2(26, 26)
-		swatch.position = Vector2(10, 10)
-		swatch.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card.add_child(swatch)
+		icon.modulate = Color(info.color)
+	stack.add_child(icon)
+	var name_label := UiKit.body(title, 23)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stack.add_child(name_label)
+	var badge := UiKit.body(status, 18)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var tint := Color("#64deb0") if status == "Dipakai" else (Color("#87b6ff") if status == "Dimiliki" else UiTheme.YELLOW)
+	badge.add_theme_stylebox_override("normal", _panel(tint, tint, 18))
+	badge.add_theme_color_override("font_color", Color("#131927"))
+	stack.add_child(badge)
 	card.pressed.connect(_select_item.bind(id))
 	return card
 
@@ -253,18 +297,7 @@ func open_services() -> void:
 func _make_service_card(id: String) -> Button:
 	var usable := GameData.service_usable(id)
 	var status := "Rp " + Hud.rupiah(GameData.service_price(id)) if usable else "Belum bisa dipakai"
-	var card := UiKit.button("%s\n%s" % [Reviews.SERVICES[id]["name"], status], Vector2(220, 104), 20)
-	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = Color(1, 1, 1, 0.08)
-	normal.set_corner_radius_all(16)
-	normal.set_border_width_all(4 if id == _selected else 2)
-	normal.border_color = UiTheme.YELLOW if id == _selected else Color(1, 1, 1, 0.2)
-	for state in ["normal", "hover", "pressed", "hover_pressed"]:
-		card.add_theme_stylebox_override(state, normal)
-	card.pressed.connect(_select_item.bind(id))
-	return card
+	return _product_card(id, Reviews.SERVICES[id].name, status)
 
 
 ## Item Layanan dipakai langsung, jadi minta konfirmasi dulu.
@@ -310,6 +343,11 @@ func _on_action() -> void:
 	var slot := String(info["slot"])
 	if GameData.equipped.get(slot, "") == _selected:
 		GameData.unequip(slot)
+		if GameData.equipped.get(slot, "") == "":
+			_outfit[slot] = ""
+			_showcase.set_equipped(_outfit)
+			_refresh()
+			return
 	elif GameData.owns(_selected):
 		GameData.equip(_selected)
 	elif GameData.buy_item(_selected):
