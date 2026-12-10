@@ -12,15 +12,25 @@ var game_data: Node
 var menu: Control
 var npc_start := {}
 var crashes_before := 0
+var paused_order: Order
+var paused_time: float
+var paused_pos: Vector3
+var paused_vehicle: Vector3
 
 
 func _ready() -> void:
 	game_data = GameData
 	game_data.reset_progress()
+	game_data.star_counts.assign([0, 0, 0, 0, 4, 8])
+	game_data.save_game()
+	game_data.load_game()
 	main = load("res://scenes/main.tscn").instantiate()
 	process_mode = Node.PROCESS_MODE_ALWAYS   # tes tetap jalan saat game dijeda
 	main.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(main)
+	_check(main.hud._rating_row.visible and main.hud._rating_label.text == "4,7", "HUD awal save 12 ulasan menampilkan 4,7")
+	game_data.reset_progress()
+	_check(not main.hud._rating_row.visible, "indikator tersembunyi sebelum ulasan pertama")
 
 
 func _check(cond: bool, what: String) -> void:
@@ -132,12 +142,20 @@ func _process(_delta: float) -> void:
 			_check(game_data.stats["success"] == 1 and game_data.stats["fastest"] > 0.0, "statistik antar & waktu tercepat tercatat")
 			_check(game_data.favorite("warungs") == order.pickup.title, "warung favorit tercatat")
 			_check(main.hud._burst.visible, "ikon bintang hasil antar muncul")
-			_check(main.hud._rating_stars.value > 0.0, "ikon bintang rating di HUD")
+			_check(main.hud._rating_row.visible and main.hud._rating_label.text == Reviews.fmt(game_data.rating()), "ikon bintang rating di HUD")
 			_check(main.hud._shown_money < game_data.money, "uang berhitung naik di HUD")
 			main.hud.show_stars(5)
 			_check(main.hud.confetti.emitting, "konfeti bintang 5")
 		110:
 			_shot("02_antar")
+			var next_order: Order = main.spawn_order(main.warungs[0], main.rumahs[0])
+			main.current_place = next_order.pickup
+			main._on_action()
+			next_order.condition = 0.2
+			main.current_place = next_order.dropoff
+			main._on_action()
+			main._on_action()
+			_check(game_data.review_count() == 2 and main.hud._rating_label.text == "4,5", "pengantaran kedua memperbarui rata-rata tepat satu kali")
 			game_data.money = 100000
 			main.hud.open_garage()
 		115:
@@ -149,17 +167,45 @@ func _process(_delta: float) -> void:
 			game_data.load_game()
 			_check(game_data.upgrades["speed"] == 1, "upgrade terbaca lagi dari save")
 			main.hud.close_garage()
+			_check(get_tree().paused and main.hud._pause_root.visible, "Bengkel kembali ke Jeda")
+			main.hud.close_pause()
 		120:
 			# Pesanan gagal kalau waktu habis.
 			var o: Order = main.spawn_order()
 			o.time_left = 0.01
 		125:
-			_check(game_data.total_deliveries == 2, "pesanan telat tercatat gagal")
-			_check(game_data.star_counts[1] == 1 and game_data.review_count() == 2, "pesanan telat = ulasan 1 bintang")
+			_check(game_data.total_deliveries == 3, "pesanan telat tercatat gagal")
+			_check(game_data.star_counts[1] == 1 and game_data.review_count() == 3, "pesanan telat = ulasan 1 bintang")
+			_check(main.hud._rating_label.text == Reviews.fmt(game_data.rating()), "HUD mengikuti rata-rata ulasan berikutnya")
+			paused_order = main.spawn_order()
+			paused_time = paused_order.time_left
+			paused_pos = motor.position
+			paused_vehicle = main.traffic.vehicles[0].position
 			main.hud.back_pressed()
 			_check(get_tree().paused, "tombol Back membuka pause")
 		130:
 			_shot("04_pause")
+			var buttons: Array = main.hud._pause_root.find_children("*", "Button", true, false)
+			for button: Button in buttons:
+				if button.text == "Toko":
+					button.pressed.emit()
+			var shop: GarasiGaya = main.hud._shop
+			_check(shop != null and shop.can_process(), "Toko aktif saat simulasi dijeda")
+			game_data.money = 0
+			var inventory := GameData.owned.duplicate()
+			shop._select_item("warna_biru")
+			shop._on_action()
+			_check(game_data.money == 0 and game_data.owned == inventory, "saldo kurang tidak mengubah inventaris")
+			game_data.money = 20000
+			shop._on_action()
+			shop._on_action()
+			game_data.load_game()
+			_check(game_data.money == 0 and game_data.owned.count("warna_biru") == 1, "pembelian tersimpan dan ditagih satu kali")
+		133:
+			_shot("toko_jeda")
+			_check(paused_time == paused_order.time_left and motor.position == paused_pos and main.traffic.vehicles[0].position == paused_vehicle, "waktu pesanan, motor dan lalu lintas tetap saat belanja")
+			main.hud._shop.close_screen()
+			_check(get_tree().paused and main.hud._pause_root.visible, "tutup toko kembali ke Jeda")
 			main.hud._show_settings()
 		135:
 			_shot("05_pengaturan")

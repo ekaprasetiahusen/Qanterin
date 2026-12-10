@@ -101,6 +101,10 @@ func apply_upgrades() -> void:
 	turn_speed = 2.4 + 0.12 * int(GameData.upgrades["brake"])
 
 
+func refresh_outfit() -> void:
+	_body_visual.apply(GameData.equipped)
+
+
 func _build_visual() -> void:
 	# Model dari Blender (blender/buat_aset.py). Dirakit dari item Garasi Gaya.
 	# Item yang dipakai di Garasi Gaya ikut tampil di jalan.

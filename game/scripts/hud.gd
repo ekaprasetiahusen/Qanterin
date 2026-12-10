@@ -18,7 +18,6 @@ var _orders_label: RichTextLabel
 var _stats_label: Label
 var _toast: Label
 var _toast_tween: Tween
-var _garage_btn: Button
 var _pause_btn: Button
 var _pause_root: Control
 var _garage_root: CenterContainer
@@ -26,7 +25,7 @@ var _garage_money: Label
 var _garage_rows := {}
 var _bag := Vector2i(0, 1)
 var _rating_row: HBoxContainer
-var _rating_stars: StarRow
+var _shop: GarasiGaya
 var _rating_label: Label
 var _burst: HBoxContainer
 var _burst_tween: Tween
@@ -78,9 +77,13 @@ func setup(p_motor: Motor, main: Node) -> void:
 	_rating_row = HBoxContainer.new()
 	_rating_row.add_theme_constant_override("separation", 6)
 	_rating_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rating_stars = StarRow.new(0.0, 22)
-	_rating_stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_rating_row.add_child(_rating_stars)
+	var rating_icon := TextureRect.new()
+	rating_icon.texture = STAR_ON
+	rating_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rating_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	rating_icon.custom_minimum_size = Vector2(22, 22)
+	rating_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rating_row.add_child(rating_icon)
 	_rating_label = _make_label(22)
 	_rating_label.get_parent().remove_child(_rating_label)
 	_rating_row.add_child(_rating_label)
@@ -106,10 +109,6 @@ func setup(p_motor: Motor, main: Node) -> void:
 	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast.add_theme_color_override("font_color", Color(1.0, 0.88, 0.25))
 	_toast.visible = false
-
-	_garage_btn = _make_button("BENGKEL", Vector2(170, 60), 26)
-	_garage_btn.pressed.connect(open_garage)
-	add_child(_garage_btn)
 
 	_pause_btn = _make_button("II", Vector2(76, 60), 28)
 	_pause_btn.pressed.connect(open_pause)
@@ -231,15 +230,32 @@ func open_pause() -> void:
 	var info := UiKit.body("Pesanan menunggu. Timer berhenti selama jeda.", 22)
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
-	for entry in [["Lanjut Antar!", close_pause], ["Profil Kurir", _show_profile], ["Cara Main", _show_how_to_play],
+	for entry in [["Lanjutkan", close_pause], ["Toko", _open_shop], ["Bengkel", open_garage], ["Profil Kurir", _show_profile], ["Cara Main", _show_how_to_play],
 			["Pengaturan", _show_settings], ["Ke Menu Utama", func() -> void: menu_requested.emit()]]:
-		var b := UiKit.button(entry[0], Vector2(360, 70))
+		var b := UiKit.button(entry[0], Vector2(360, 58))
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		b.pressed.connect(entry[1])
 		box.add_child(b)
 
 
+func _open_shop() -> void:
+	if _shop or not _pause_root or not _pause_root.visible:
+		return
+	_pause_root.hide()
+	_shop = GarasiGaya.new()
+	_shop.closed.connect(_close_shop)
+	add_child(_shop)
+
+
+func _close_shop() -> void:
+	_shop = null
+	motor.refresh_outfit()
+	_pause_root.show()
+
+
 func close_pause() -> void:
+	if _shop:
+		return
 	if _pause_root:
 		_pause_root.queue_free()
 		_pause_root = null
@@ -251,7 +267,9 @@ func close_pause() -> void:
 
 ## Tombol Back Android / Esc: tutup panel yang terbuka, atau buka pause.
 func back_pressed() -> void:
-	if _garage_root.visible:
+	if _shop:
+		_shop.close_screen()
+	elif _garage_root.visible:
 		close_garage()
 	elif _pause_root:
 		if _pause_root.visible:  # abaikan saat sub-panel (Pengaturan/Cara Main) terbuka
@@ -295,6 +313,9 @@ func _show_how_to_play() -> void:
 
 
 func open_garage() -> void:
+	if not _pause_root:
+		open_pause()
+	_pause_root.hide()
 	get_tree().paused = true
 	Sound.set_engine(false)
 	controls.release_all()
@@ -306,8 +327,7 @@ func open_garage() -> void:
 
 func close_garage() -> void:
 	_garage_root.visible = false
-	controls.visible = true
-	get_tree().paused = false
+	_pause_root.show()
 
 
 func set_speed(ratio: float) -> void:
@@ -329,8 +349,7 @@ func _process(delta: float) -> void:
 	_orders_label.position = Vector2(m.x, m.y)
 	minimap.position = Vector2(w - m.z - MAP_SIZE, m.y)
 	_stats_label.position = Vector2(w - m.z - _stats_label.size.x, m.y + MAP_SIZE + 4.0)
-	_garage_btn.position = Vector2(minimap.position.x - 16.0 - _garage_btn.size.x, m.y)
-	_pause_btn.position = Vector2(_garage_btn.position.x - 12.0 - _pause_btn.size.x, m.y)
+	_pause_btn.position = Vector2(minimap.position.x - 12 - _pause_btn.size.x, m.y)
 	_toast.size = Vector2(w, 0)
 	_toast.position = Vector2(0, m.y + 140.0)
 	_rating_row.position = Vector2(w - m.z - _rating_row.size.x, _stats_label.position.y + _stats_label.size.y + 2.0)
@@ -342,9 +361,9 @@ func _refresh_stats() -> void:
 	if GameData.money > roundi(_shown_money) and _stats_label.is_inside_tree():
 		_pop_money()
 	_update_stats_text()
-	var count := GameData.review_count()
-	_rating_stars.value = GameData.rating()
-	_rating_label.text = "-" if count == 0 else "%s (%d)" % [Reviews.fmt(GameData.rating()), count]
+	_rating_row.visible = GameData.review_count() > 0
+	_rating_label.text = Reviews.fmt(GameData.rating()) if _rating_row.visible else ""
+	_rating_row.reset_size()
 	if _garage_root and _garage_root.visible:
 		_refresh_garage()
 
@@ -457,7 +476,7 @@ func _build_garage() -> void:
 		box.add_child(row)
 		_garage_rows[key] = {"name": name_lbl, "button": buy}
 
-	var close := _make_button("Lanjut Antar!", Vector2(300, 70), 28)
+	var close := _make_button("Kembali ke Jeda", Vector2(300, 70), 28)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(close_garage)
 	box.add_child(close)
